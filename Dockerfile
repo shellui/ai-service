@@ -12,7 +12,7 @@ RUN npm run build:css
 
 # Local dev stack (shellui/dev): deps only; bind-mount source at /app.
 # This stage is not published. Releases build the production stage below.
-FROM python:3.14.10-slim AS dev
+FROM python:3.15.1-slim AS dev
 
 LABEL com.shellui.image-stage=dev
 
@@ -47,7 +47,7 @@ ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["dev"]
 
 # Published image. Keep this stage last so a build without --target still selects it.
-FROM python:3.14.10-slim AS production
+FROM python:3.15.1-slim AS production
 
 LABEL com.shellui.image-stage=production
 
