@@ -1,6 +1,6 @@
 [project]
 name = "ai-service"
-version = "0.5.0"
+version = "0.6.0"
 description = "Shellui AI service: aggregated MCP connector and future model API keys"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -23,7 +23,7 @@ dependencies = [
     "redis==8.2.0",
     "sqlparse==0.6.1",
     "djangorestframework-simplejwt==5.5.1",
-    "shellui-django[mcp,otel]==0.9.0",
+    "shellui-django[mcp,otel]==0.10.0",
 ]
 
 [dependency-groups]
@@ -40,3 +40,4 @@ pythonpath = ["."]
 
 [tool.uv]
 package = false
+

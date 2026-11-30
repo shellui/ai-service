@@ -50,8 +50,9 @@ def _common():
     ]
     if getattr(settings, 'DJANGO_ADMIN_ENABLED', True):
         from django.contrib import admin
+        from shellui_django.admin_sso.urls import admin_urlpatterns
 
-        patterns.insert(1, path('admin/', admin.site.urls))
+        patterns[1:1] = admin_urlpatterns(admin.site)
     return patterns
 
 
