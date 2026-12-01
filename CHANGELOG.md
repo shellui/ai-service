@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [0.6.1] - 2026-12-01
+
+### 🛠 Improvements
+
+- `shellui-django` 0.10.1: the Django admin sign-in checks `azp` against the client ID whenever the `id_token` carries it, also with a single string `aud`. No migration.
+
 ## [0.6.0] - 2026-11-30
 
 ### ✨ Feature
