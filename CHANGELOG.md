@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [0.6.2] - 2026-12-02
+
+### 🛠 Improvements
+
+- `shellui-django` 0.10.2: the admin **Connect with Shellui** button shows the official Shellui S mark to the left of the label, in the light and dark Django admin themes. No migration.
+
 ## [0.6.1] - 2026-12-01
 
 ### 🛠 Improvements
