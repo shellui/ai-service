@@ -33,8 +33,9 @@ def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
     """Ask identity whether this company allows MCP.
 
     ``unavailable`` means the check could not run and is cached briefly.
-    A missing company (404) is treated as ``enabled``. Identity 0.16.2 must be
-    deployed first: an older identity also answers 404, so the gate stays open.
+    A missing company (404) is treated as ``enabled``. Deploy the identity
+    release that adds company-mcp-status (0.16.3) first. While identity
+    returns 404 for that endpoint, the gate fails open and is not enforcing.
     """
     cid = int(company_id)
     cached = cache.get(_cache_key(cid))
@@ -63,8 +64,10 @@ def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
         cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     if response.status_code == 404:
-        # Identity without this endpoint (before 0.16.2) also answers 404.
-        # Deploy identity 0.16.2 first. Unknown companies stay enabled.
+        # Identity without this endpoint (before the identity release that
+        # adds company-mcp-status (0.16.3)) also answers 404. While identity
+        # returns 404 for that endpoint, the gate fails open and is not
+        # enforcing. Unknown companies stay enabled.
         cache.set(_cache_key(cid), 'enabled', CACHE_SECONDS)
         return 'enabled'
     if response.status_code != 200:
