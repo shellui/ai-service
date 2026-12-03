@@ -38,6 +38,7 @@ DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 _SESSION_USER = 'global_mcp_user'
 _SESSION_REQUEST = 'global_mcp_request'
 _SESSION_DEVICE = 'global_mcp_device'
+SIGNIN_SESSION_MISMATCH = 'signin_session_mismatch'
 
 
 def _oauth_ready() -> bool:
@@ -185,6 +186,7 @@ def mcp_authorize(request: HttpRequest):
         subject_sub=signed_in_sub,
         expires_at=timezone.now() + timedelta(minutes=15),
     )
+    # This browser started the request. The sign-in callback must name the same id.
     request.session[_SESSION_REQUEST] = str(pending.id)
     if signed_in_sub:
         return HttpResponseRedirect(f'/oauth/mcp/consent?request={pending.id}')
@@ -215,6 +217,14 @@ def signin_complete(request: HttpRequest):
         status = 403 if exc.code == 'access_denied' else 400
         title = 'Shellui account required' if exc.code == 'access_denied' else 'Sign-in failed'
         return _message(request, exc.description or 'Sign-in failed.', status=status, title=title)
+    if not _callback_matches_browser(request, row):
+        return _message(
+            request,
+            'Sign in again to connect this agent.',
+            status=400,
+            title='Sign in again',
+            error_key=SIGNIN_SESSION_MISMATCH,
+        )
     clean_claims = {key: value for key, value in claims.items() if key != 'access_token'}
     sub = str(clean_claims.get('sub') or '').strip()
     email = str(clean_claims.get('email') or '').strip()
@@ -242,6 +252,15 @@ def signin_complete(request: HttpRequest):
         pending_auth.save(update_fields=['subject_sub'])
     request.session[_SESSION_REQUEST] = str(row.authorization_request_id)
     return HttpResponseRedirect(f'/oauth/mcp/consent?request={row.authorization_request_id}')
+
+
+def _callback_matches_browser(request: HttpRequest, row) -> bool:
+    """The sign-in record must be the one this browser started."""
+    if row.device_authorization_id:
+        return str(request.session.get(_SESSION_DEVICE) or '') == str(row.device_authorization_id)
+    if row.authorization_request_id:
+        return str(request.session.get(_SESSION_REQUEST) or '') == str(row.authorization_request_id)
+    return False
 
 
 def _session_sub(user) -> str:
@@ -285,12 +304,21 @@ def mcp_consent(request: HttpRequest):
         )
     if (request.POST.get('request') or '').strip() != str(request.session.get(_SESSION_REQUEST) or '').strip():
         return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
-    if (request.POST.get('decision') or '') != 'allow':
-        pending.consumed_at = timezone.now()
-        pending.save(update_fields=['consumed_at'])
-        return _redirect_error(pending.redirect_uri, 'access_denied', pending.state)
-    agent = create_agent_from_consent(request, pending.client, user)
-    return _issue_code(pending, agent, user)
+    decision = request.POST.get('decision') or ''
+    with transaction.atomic():
+        locked = McpAuthorizationRequest.objects.select_for_update().select_related('client').get(pk=pending.pk)
+        if locked.consumed_at is not None or locked.expires_at <= timezone.now() or locked.subject_sub != session_sub:
+            request.session.pop(_SESSION_REQUEST, None)
+            return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
+        if decision != 'allow':
+            locked.consumed_at = timezone.now()
+            locked.save(update_fields=['consumed_at'])
+            request.session.pop(_SESSION_REQUEST, None)
+            return _redirect_error(locked.redirect_uri, 'access_denied', locked.state)
+        agent = create_agent_from_consent(request, locked.client, user)
+        response = _issue_code(locked, agent, user)
+    request.session.pop(_SESSION_REQUEST, None)
+    return response
 
 
 def consent_context(
@@ -498,11 +526,24 @@ def _refresh(body: dict) -> JsonResponse:
     return _token_response(access, refresh)
 
 
-def _message(request: HttpRequest, text: str, *, status: int, title: str = 'Shellui AI') -> HttpResponse:
+def _message(
+    request: HttpRequest,
+    text: str,
+    *,
+    status: int,
+    title: str = 'Shellui AI',
+    error_key: str = '',
+) -> HttpResponse:
     return render(
         request,
         'global_mcp/message.html',
-        {'title': title, 'message': text, 'docs_url': DOCS_URL, 'status_code': status},
+        {
+            'title': title,
+            'message': text,
+            'docs_url': DOCS_URL,
+            'status_code': status,
+            'error_key': error_key,
+        },
         status=status,
     )
 

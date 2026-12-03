@@ -23,7 +23,7 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ### 🔒 Security
 
-- Global MCP browser consent approves only the authorization request this browser started. Sign-in binds that request to the Shellui account, the page shows the redirect URI that receives the code, and the session key rotates when sign-in finishes. Additive migration adds `subject_sub` on `McpAuthorizationRequest`.
+- Global MCP browser consent approves only the authorization request this browser started. The sign-in callback is accepted only when this browser started that request (the same check applies to device sign-in), then the request is bound to the Shellui account and the session key rotates. The consent page shows the redirect URI that receives the code. A decision clears the request from the session, and the pending row is locked while the decision is saved. Additive migration adds `subject_sub` on `McpAuthorizationRequest`.
 
 ## [0.7.0] - 2026-12-03
 

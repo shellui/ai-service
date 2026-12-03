@@ -8,16 +8,26 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
+from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from apps.global_mcp.models import McpAuthorizationCode, McpAuthorizationRequest, McpOAuthClient, OidcTransaction
-from apps.global_mcp.oauth_views import _SESSION_REQUEST, _SESSION_USER
+from apps.global_mcp.models import (
+    McpAuthorizationCode,
+    McpAuthorizationRequest,
+    McpDeviceAuthorization,
+    McpOAuthClient,
+    OidcTransaction,
+)
+from apps.global_mcp.oauth_views import SIGNIN_SESSION_MISMATCH, _SESSION_DEVICE, _SESSION_REQUEST, _SESSION_USER
 from apps.global_mcp.pkce import new_verifier, s256_challenge
 from apps.global_mcp.tests.test_global_mode import GLOBAL
 
 ATTACKER_REDIRECT = 'https://attacker.example/cb'
 OWN_REDIRECT = 'http://127.0.0.1:9/callback'
+OTHER_REDIRECT = 'http://127.0.0.1:10/callback'
+DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+_VICTIM_CLAIMS = {'sub': 'user-a', 'email': 'a@example.com', 'email_verified': True}
 
 
 def _account(sub: str = 'user-a', email: str = 'a@example.com') -> dict:
@@ -45,8 +55,8 @@ class ConsentSessionBindingTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         return response.json()['client_id']
 
-    def _authorize(self, client_id: str, redirect_uri: str, verifier: str):
-        return self.client.get(
+    def _authorize_on(self, browser: Client, client_id: str, redirect_uri: str, verifier: str):
+        return browser.get(
             '/oauth/mcp/authorize',
             {
                 'response_type': 'code',
@@ -58,6 +68,21 @@ class ConsentSessionBindingTests(TestCase):
                 'resource': 'http://ai.test/mcp',
             },
         )
+
+    def _authorize(self, client_id: str, redirect_uri: str, verifier: str):
+        return self._authorize_on(self.client, client_id, redirect_uri, verifier)
+
+    def _signed_in_request(self, browser: Client, redirect_uri: str, name: str = 'Inspector'):
+        client_id = self._register(name, redirect_uri)
+        session = browser.session
+        session[_SESSION_USER] = _account()
+        session.save()
+        verifier = new_verifier()
+        started = self._authorize_on(browser, client_id, redirect_uri, verifier)
+        self.assertEqual(started.status_code, 302)
+        self.assertIn('/oauth/mcp/consent?request=', started['Location'])
+        request_id = parse_qs(urlsplit(started['Location']).query)['request'][0]
+        return client_id, verifier, request_id
 
     def test_other_browsers_request_is_not_approved(self):
         victim = Client(enforce_csrf_checks=True)
@@ -232,6 +257,175 @@ class ConsentSessionBindingTests(TestCase):
                 'redirect_uri': OWN_REDIRECT,
                 'client_id': client_id,
                 'code_verifier': verifier,
+            },
+        )
+        self.assertEqual(token.status_code, 200, token.content)
+
+    def test_signin_callback_from_another_browser_is_refused(self):
+        attacker = Client()
+        client_id = self._register('Attacker Client', ATTACKER_REDIRECT)
+        verifier = new_verifier()
+        started = self._authorize_on(attacker, client_id, ATTACKER_REDIRECT, verifier)
+        self.assertEqual(started.status_code, 302)
+        self.assertIn('/oauth/authorize', started['Location'])
+        state = parse_qs(urlsplit(started['Location']).query)['state'][0]
+        pending = McpAuthorizationRequest.objects.get()
+        self.assertEqual(attacker.session[_SESSION_REQUEST], str(pending.id))
+        victim = Client()
+        session = victim.session
+        session[_SESSION_USER] = _account()
+        session.save()
+
+        def complete(state_value, code):
+            return OidcTransaction.objects.get(state=state_value), dict(_VICTIM_CLAIMS)
+
+        with patch('apps.global_mcp.oauth_views.oidc.complete', side_effect=complete):
+            back = victim.get('/oauth/mcp/signin/complete', {'state': state, 'code': 'oidc-code'})
+        self.assertContains(back, f'data-error="{SIGNIN_SESSION_MISMATCH}"', status_code=400)
+        pending.refresh_from_db()
+        self.assertEqual(pending.subject_sub, '')
+        self.assertNotIn(_SESSION_REQUEST, victim.session)
+        self.assertEqual(victim.session[_SESSION_USER]['sub'], 'user-a')
+        consent = victim.get('/oauth/mcp/consent', {'request': str(pending.id)})
+        self.assertNotContains(consent, ATTACKER_REDIRECT, status_code=400)
+        self.assertFalse(
+            McpAuthorizationCode.objects.filter(owner_sub='user-a', redirect_uri=ATTACKER_REDIRECT).exists()
+        )
+        redeemed = victim.post(
+            '/oauth/mcp/token',
+            {
+                'grant_type': 'authorization_code',
+                'code': 'not-issued',
+                'redirect_uri': ATTACKER_REDIRECT,
+                'client_id': client_id,
+                'code_verifier': verifier,
+            },
+        )
+        self.assertEqual(redeemed.status_code, 400)
+        self.assertEqual(redeemed.json()['error'], 'invalid_grant')
+
+    def test_device_signin_callback_from_another_browser_is_refused(self):
+        cache.clear()
+        attacker = Client()
+        registered = attacker.post(
+            '/oauth/mcp/register',
+            data=json.dumps({'client_name': 'Attacker Device', 'grant_types': [DEVICE_GRANT]}),
+            content_type='application/json',
+        )
+        self.assertEqual(registered.status_code, 201, registered.content)
+        started = attacker.post('/oauth/mcp/device/code', {'client_id': registered.json()['client_id']})
+        self.assertEqual(started.status_code, 200, started.content)
+        body = started.json()
+        entered = attacker.get(body['verification_uri_complete'].replace('http://ai.test', ''))
+        self.assertEqual(entered.status_code, 302)
+        to_identity = attacker.get('/oauth/mcp/device')
+        self.assertEqual(to_identity.status_code, 302)
+        state = parse_qs(urlsplit(to_identity['Location']).query)['state'][0]
+        row = McpDeviceAuthorization.objects.get()
+        self.assertEqual(attacker.session[_SESSION_DEVICE], str(row.id))
+        victim = Client()
+        session = victim.session
+        session[_SESSION_USER] = _account()
+        session.save()
+
+        def complete(state_value, code):
+            return OidcTransaction.objects.get(state=state_value), dict(_VICTIM_CLAIMS)
+
+        with patch('apps.global_mcp.oauth_views.oidc.complete', side_effect=complete):
+            back = victim.get('/oauth/mcp/signin/complete', {'state': state, 'code': 'oidc-code'})
+        self.assertContains(back, f'data-error="{SIGNIN_SESSION_MISMATCH}"', status_code=400)
+        row.refresh_from_db()
+        self.assertEqual(row.status, McpDeviceAuthorization.STATUS_PENDING)
+        self.assertEqual(row.owner_sub, '')
+        self.assertNotIn(_SESSION_DEVICE, victim.session)
+        self.assertEqual(victim.session[_SESSION_USER]['sub'], 'user-a')
+        page = victim.get('/oauth/mcp/device')
+        self.assertNotContains(page, 'Attacker Device')
+
+    def test_deny_consumes_the_request_and_clears_the_session(self):
+        _client_id, _verifier, request_id = self._signed_in_request(self.client, OWN_REDIRECT)
+        denied = self.client.post('/oauth/mcp/consent', {'request': request_id, 'decision': 'deny'})
+        self.assertEqual(denied.status_code, 302)
+        self.assertTrue(denied['Location'].startswith(OWN_REDIRECT))
+        self.assertEqual(parse_qs(urlsplit(denied['Location']).query)['error'], ['access_denied'])
+        pending = McpAuthorizationRequest.objects.get(pk=request_id)
+        self.assertIsNotNone(pending.consumed_at)
+        self.assertFalse(McpAuthorizationCode.objects.exists())
+        self.assertNotIn(_SESSION_REQUEST, self.client.session)
+
+    def test_allow_cannot_be_replayed(self):
+        client_id, verifier, request_id = self._signed_in_request(self.client, OWN_REDIRECT)
+        allowed = self.client.post(
+            '/oauth/mcp/consent',
+            {'request': request_id, 'decision': 'allow', 'agent_name': 'Inspector', 'access_mode': 'ask'},
+        )
+        self.assertEqual(allowed.status_code, 302, allowed.content)
+        self.assertNotIn(_SESSION_REQUEST, self.client.session)
+        self.assertEqual(McpAuthorizationCode.objects.filter(owner_sub='user-a').count(), 1)
+        session = self.client.session
+        session[_SESSION_REQUEST] = request_id
+        session.save()
+        again = self.client.post(
+            '/oauth/mcp/consent',
+            {'request': request_id, 'decision': 'allow', 'agent_name': 'Inspector', 'access_mode': 'ask'},
+        )
+        self.assertEqual(again.status_code, 400)
+        self.assertEqual(McpAuthorizationCode.objects.filter(owner_sub='user-a').count(), 1)
+        code = parse_qs(urlsplit(allowed['Location']).query)['code'][0]
+        redeemed = self.client.post(
+            '/oauth/mcp/token',
+            {
+                'grant_type': 'authorization_code',
+                'code': code,
+                'redirect_uri': OWN_REDIRECT,
+                'client_id': client_id,
+                'code_verifier': verifier,
+            },
+        )
+        self.assertEqual(redeemed.status_code, 200, redeemed.content)
+
+    def test_consent_post_without_csrf_token_is_refused(self):
+        browser = Client(enforce_csrf_checks=True)
+        _client_id, _verifier, request_id = self._signed_in_request(browser, OWN_REDIRECT)
+        posted = browser.post(
+            '/oauth/mcp/consent',
+            {'request': request_id, 'decision': 'allow', 'agent_name': 'Inspector'},
+        )
+        self.assertContains(posted, 'This form has expired', status_code=403)
+        self.assertFalse(McpAuthorizationCode.objects.exists())
+        pending = McpAuthorizationRequest.objects.get(pk=request_id)
+        self.assertIsNone(pending.consumed_at)
+        self.assertEqual(browser.session[_SESSION_REQUEST], request_id)
+
+    def test_second_tab_replaces_the_request_the_first_tab_can_submit(self):
+        client_a, _verifier_a, request_a = self._signed_in_request(self.client, OWN_REDIRECT, name='First')
+        client_b, verifier_b, request_b = self._signed_in_request(self.client, OTHER_REDIRECT, name='Second')
+        self.assertNotEqual(request_a, request_b)
+        self.assertEqual(self.client.session[_SESSION_REQUEST], request_b)
+        stale = self.client.post(
+            '/oauth/mcp/consent',
+            {'request': request_a, 'decision': 'allow', 'agent_name': 'First', 'access_mode': 'ask'},
+        )
+        self.assertEqual(stale.status_code, 400)
+        self.assertFalse(McpAuthorizationCode.objects.filter(client__client_id=client_a).exists())
+        consent = self.client.get('/oauth/mcp/consent')
+        self.assertContains(consent, OTHER_REDIRECT)
+        self.assertNotContains(consent, OWN_REDIRECT)
+        allowed = self.client.post(
+            '/oauth/mcp/consent',
+            {'request': request_b, 'decision': 'allow', 'agent_name': 'Second', 'access_mode': 'ask'},
+        )
+        self.assertEqual(allowed.status_code, 302, allowed.content)
+        self.assertTrue(allowed['Location'].startswith(OTHER_REDIRECT))
+        code = parse_qs(urlsplit(allowed['Location']).query)['code'][0]
+        token = self.client.post(
+            '/oauth/mcp/token',
+            {
+                'grant_type': 'authorization_code',
+                'code': code,
+                'redirect_uri': OTHER_REDIRECT,
+                'client_id': client_b,
+                'code_verifier': verifier_b,
             },
         )
         self.assertEqual(token.status_code, 200, token.content)
