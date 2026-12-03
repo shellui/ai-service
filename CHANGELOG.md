@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [Unreleased]
+
+### ✨ Feature
+
+- The company MCP endpoint (`/c/<company_id>/mcp`) checks the identity-service company MCP policy before it accepts a connection. When MCP is disabled, it returns `{"error": "mcp_disabled"}`. If identity cannot be reached, it returns `{"error": "identity_unavailable"}`. No migration.
+
 ## [0.6.2] - 2026-12-02
 
 ### 🛠 Improvements

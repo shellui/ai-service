@@ -51,6 +51,7 @@ from apps.connector.mcp_call_store import (
     restore_call_log_context,
     snapshot_call_log_context,
 )
+from apps.connector.company_mcp_status import company_mcp_is_disabled
 from apps.connector.mcp_identity import agent_is_revoked, identity_revocation_unavailable
 from apps.connector.mcp_setup_context import parse_global_company_id, parse_int_version_claim
 from apps.connector.mcp_urls import (
@@ -1757,6 +1758,11 @@ def mcp_endpoint(request: HttpRequest, company_id: int):
         # Same 404 as before for 0 / non-positive ids. No challenge: that would
         # describe a company URL we do not serve.
         return JsonResponse({'error': 'not_found'}, status=404)
+    disabled = company_mcp_is_disabled(int(company_id))
+    if disabled is None:
+        return JsonResponse({'error': 'identity_unavailable'}, status=503)
+    if disabled:
+        return JsonResponse({'error': 'mcp_disabled'}, status=403)
     claims = _agent_claims(request, company_id)
     if claims is None:
         # GET and POST without a token both challenge. Clients such as Hermes
