@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [Unreleased]
+
+### 🔒 Security
+
+- Global MCP browser consent approves only the authorization request this browser started. Sign-in binds that request to the Shellui account, the page shows the redirect URI that receives the code, and the session key rotates when sign-in finishes. Additive migration adds `subject_sub` on `McpAuthorizationRequest`.
+
 ## [0.7.0] - 2026-12-03
 
 ### ✨ Feature

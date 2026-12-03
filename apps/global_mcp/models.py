@@ -77,6 +77,8 @@ class McpAuthorizationRequest(models.Model):
     code_challenge = models.CharField(max_length=128)
     resource = models.CharField(max_length=500, blank=True)
     scope = models.CharField(max_length=200, blank=True, default='mcp')
+    # Shellui account that finished sign-in for this browser request.
+    subject_sub = models.CharField(max_length=255, blank=True, default='')
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

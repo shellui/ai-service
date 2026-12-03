@@ -9,6 +9,7 @@ from datetime import timedelta
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
@@ -172,6 +173,8 @@ def mcp_authorize(request: HttpRequest):
         )
     except PkceError as exc:
         return _redirect_error(canonical, exc.error_code, request.GET.get('state') or '')
+    user = request.session.get(_SESSION_USER)
+    signed_in_sub = str(user.get('sub') or '').strip() if isinstance(user, dict) else ''
     pending = McpAuthorizationRequest.objects.create(
         client=client,
         redirect_uri=canonical,
@@ -179,11 +182,11 @@ def mcp_authorize(request: HttpRequest):
         code_challenge=challenge,
         resource=resource,
         scope=(request.GET.get('scope') or 'mcp')[:200],
+        subject_sub=signed_in_sub,
         expires_at=timezone.now() + timedelta(minutes=15),
     )
     request.session[_SESSION_REQUEST] = str(pending.id)
-    user = request.session.get(_SESSION_USER)
-    if isinstance(user, dict) and user.get('sub'):
+    if signed_in_sub:
         return HttpResponseRedirect(f'/oauth/mcp/consent?request={pending.id}')
     try:
         target = oidc.begin(pending)
@@ -221,6 +224,8 @@ def signin_complete(request: HttpRequest):
         return _message(request, STAFF_MESSAGE, status=403, title='Sign-in refused')
     if not terms_accepted(clean_claims, clean_claims):
         return _message(request, TERMS_MESSAGE, status=403, title='Accept terms')
+    # New session key after sign-in. Session data, including this browser's request id, stays.
+    request.session.cycle_key()
     request.session[_SESSION_USER] = {
         'sub': sub,
         'email': email,
@@ -231,15 +236,28 @@ def signin_complete(request: HttpRequest):
     if row.device_authorization_id:
         request.session[_SESSION_DEVICE] = str(row.device_authorization_id)
         return HttpResponseRedirect('/oauth/mcp/device')
+    pending_auth = row.authorization_request
+    if pending_auth is not None:
+        pending_auth.subject_sub = sub
+        pending_auth.save(update_fields=['subject_sub'])
     request.session[_SESSION_REQUEST] = str(row.authorization_request_id)
     return HttpResponseRedirect(f'/oauth/mcp/consent?request={row.authorization_request_id}')
 
 
+def _session_sub(user) -> str:
+    if not isinstance(user, dict):
+        return ''
+    return str(user.get('sub') or '').strip()
+
+
 def _load_request(request: HttpRequest) -> McpAuthorizationRequest | None:
-    raw = (request.GET.get('request') or request.POST.get('request') or request.session.get(_SESSION_REQUEST) or '')
+    """Pending authorize row for this browser. The query string and POST body cannot select it."""
+    raw = str(request.session.get(_SESSION_REQUEST) or '').strip()
+    if not raw:
+        return None
     try:
         found = McpAuthorizationRequest.objects.select_related('client').get(pk=raw)
-    except (McpAuthorizationRequest.DoesNotExist, ValueError, TypeError):
+    except (McpAuthorizationRequest.DoesNotExist, ValidationError, ValueError, TypeError):
         return None
     if found.consumed_at is not None or found.expires_at <= timezone.now():
         return None
@@ -250,14 +268,23 @@ def _load_request(request: HttpRequest) -> McpAuthorizationRequest | None:
 def mcp_consent(request: HttpRequest):
     pending = _load_request(request)
     user = request.session.get(_SESSION_USER)
-    if pending is None or not isinstance(user, dict):
+    session_sub = _session_sub(user)
+    if pending is None or not isinstance(user, dict) or not session_sub or pending.subject_sub != session_sub:
         return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
     if request.method == 'GET':
         return render(
             request,
             'global_mcp/consent.html',
-            consent_context(pending.client, user, hidden_name='request', hidden_value=pending.id),
+            consent_context(
+                pending.client,
+                user,
+                hidden_name='request',
+                hidden_value=pending.id,
+                redirect_uri=pending.redirect_uri,
+            ),
         )
+    if (request.POST.get('request') or '').strip() != str(request.session.get(_SESSION_REQUEST) or '').strip():
+        return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
     if (request.POST.get('decision') or '') != 'allow':
         pending.consumed_at = timezone.now()
         pending.save(update_fields=['consumed_at'])
@@ -266,7 +293,14 @@ def mcp_consent(request: HttpRequest):
     return _issue_code(pending, agent, user)
 
 
-def consent_context(client: McpOAuthClient, user: dict, *, hidden_name: str, hidden_value) -> dict:
+def consent_context(
+    client: McpOAuthClient,
+    user: dict,
+    *,
+    hidden_name: str,
+    hidden_value,
+    redirect_uri: str = '',
+) -> dict:
     """Shared consent page context for browser and device login."""
     return {
         'client_name': client.client_name or 'MCP client',
@@ -277,6 +311,7 @@ def consent_context(client: McpOAuthClient, user: dict, *, hidden_name: str, hid
         'docs_url': DOCS_URL,
         'region_message': REGION_ONLY_MESSAGE,
         'resource': mcp_resource(),
+        'redirect_uri': redirect_uri,
     }
 
 
