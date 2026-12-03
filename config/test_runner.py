@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -53,6 +54,13 @@ class IsolatedMediaDiscoverRunner(DiscoverRunner):
                 'Test storage is not isolated to the temp directory; '
                 'refusing to run against S3 or the real MEDIA_ROOT.'
             )
+        # Tests do not run identity. Default the company MCP policy to on;
+        # suites that need refusal patch this symbol themselves.
+        self._mcp_policy_patch = patch(
+            'apps.connector.mcp_views.company_mcp_is_disabled',
+            return_value=False,
+        )
+        self._mcp_policy_patch.start()
         super().setup_test_environment(**kwargs)
 
     def run_checks(self, databases):
@@ -63,6 +71,9 @@ class IsolatedMediaDiscoverRunner(DiscoverRunner):
         try:
             super().teardown_test_environment(**kwargs)
         finally:
+            policy = getattr(self, '_mcp_policy_patch', None)
+            if policy is not None:
+                policy.stop()
             override = getattr(self, '_media_override', None)
             if override is not None:
                 override.disable()
