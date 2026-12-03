@@ -151,6 +151,9 @@ class McpGatewayTests(TestCase):
         revoked = patch('apps.connector.mcp_views.agent_is_revoked', return_value=False)
         revoked.start()
         self.addCleanup(revoked.stop)
+        policy = patch('apps.connector.mcp_views.company_mcp_is_disabled', return_value=False)
+        policy.start()
+        self.addCleanup(policy.stop)
         self.client = Client()
         self.secret = 'test-hs256-secret-for-mcp-gateway-tests-only'
         self.issuer = 'https://identity.test'
