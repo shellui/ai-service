@@ -207,6 +207,7 @@ def device_verify(request: HttpRequest):
         if request.method == 'POST':
             return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
         try:
+            # Session already holds this device id. signin_complete requires the same id.
             return HttpResponseRedirect(oidc.begin(device=row))
         except Exception:
             return _message(request, 'Sign-in is not available right now. Try again later.', status=503, title='Sign-in unavailable')

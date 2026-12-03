@@ -16,6 +16,11 @@
             <li>Reads, changes and destructive actions follow the choices below</li>
           </ul>
         </section>
+        {% if redirect_uri %}
+        <p class="mt-4 text-sm leading-relaxed text-foreground">
+          After you allow, Shellui sends the authorization code to <span class="font-medium">{{ redirect_uri }}</span>.
+        </p>
+        {% endif %}
         <div class="mt-5 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3.5 text-sm leading-relaxed text-foreground" role="alert">
           <p class="font-semibold">Only continue if you started this from {{ client_name }}.</p>
           <p class="mt-1 text-muted-foreground">
