@@ -1758,16 +1758,16 @@ def mcp_endpoint(request: HttpRequest, company_id: int):
         # Same 404 as before for 0 / non-positive ids. No challenge: that would
         # describe a company URL we do not serve.
         return JsonResponse({'error': 'not_found'}, status=404)
-    disabled = company_mcp_is_disabled(int(company_id))
-    if disabled is None:
-        return JsonResponse({'error': 'identity_unavailable'}, status=503)
-    if disabled:
-        return JsonResponse({'error': 'mcp_disabled'}, status=403)
     claims = _agent_claims(request, company_id)
     if claims is None:
         # GET and POST without a token both challenge. Clients such as Hermes
         # probe with GET and read WWW-Authenticate before the well-known paths.
         return _unauthorized(request, company_id)
+    disabled = company_mcp_is_disabled(int(company_id))
+    if disabled is None:
+        return JsonResponse({'error': 'identity_unavailable'}, status=503)
+    if disabled:
+        return JsonResponse({'error': 'mcp_disabled'}, status=403)
     if request.method == 'DELETE':
         # Streamable HTTP session termination (MCP 2025-03-26 … 2025-11-25).
         # This gateway is request-scoped/stateless, so DELETE is an authenticated no-op.

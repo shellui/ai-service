@@ -23,7 +23,7 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ### ✨ Feature
 
-- The company MCP endpoint (`/c/<company_id>/mcp`) checks the identity-service company MCP policy before it accepts a connection. When MCP is disabled, it returns `{"error": "mcp_disabled"}`. If identity cannot be reached, it returns `{"error": "identity_unavailable"}`. No migration.
+- The company MCP endpoint (`/c/<company_id>/mcp`) checks the identity-service company MCP policy after the agent token is validated. When MCP is disabled, it returns `{"error": "mcp_disabled"}`. If identity cannot be reached, it returns `{"error": "identity_unavailable"}`. Deploy identity 0.16.2 first: an older identity answers 404 and the gate stays open. Policy results are cached (15 seconds, or 3 seconds when identity is unavailable). No migration.
 
 ## [0.6.2] - 2026-12-02
 

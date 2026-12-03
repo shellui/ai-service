@@ -19,6 +19,8 @@ _http_get = requests.get
 STATUS_PATH = '/api/v1/mcp/internal/company-mcp-status'
 CACHE_PREFIX = 'mcp:company_mcp_enabled:'
 CACHE_SECONDS = 15
+UNAVAILABLE_CACHE_SECONDS = 3
+HTTP_TIMEOUT = (1, 2)
 
 CompanyMcpPolicy = Literal['enabled', 'disabled', 'unavailable']
 
@@ -30,8 +32,9 @@ def _cache_key(company_id: int) -> str:
 def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
     """Ask identity whether this company allows MCP.
 
-    ``unavailable`` means the check could not run. A missing company (404) is
-    treated as ``enabled`` so the existing 401 path can run.
+    ``unavailable`` means the check could not run and is cached briefly.
+    A missing company (404) is treated as ``enabled``. Identity 0.16.2 must be
+    deployed first: an older identity also answers 404, so the gate stays open.
     """
     cid = int(company_id)
     cached = cache.get(_cache_key(cid))
@@ -39,24 +42,29 @@ def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
         return cached
     origin = _identity_origin()
     if not origin:
+        cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     url = f'{origin}{STATUS_PATH}'
     try:
         headers = _revocation_headers(origin)
     except InternalAssertionError:
         logger.warning('MCP company policy check failed: service assertion signing is not configured')
+        cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     try:
         response = _http_get(
             url,
             params={'company_id': cid},
             headers=headers,
-            timeout=5,
+            timeout=HTTP_TIMEOUT,
         )
     except requests.RequestException:
         logger.warning('MCP company policy check failed company_id=%s', cid)
+        cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     if response.status_code == 404:
+        # Identity without this endpoint (before 0.16.2) also answers 404.
+        # Deploy identity 0.16.2 first. Unknown companies stay enabled.
         cache.set(_cache_key(cid), 'enabled', CACHE_SECONDS)
         return 'enabled'
     if response.status_code != 200:
@@ -65,10 +73,12 @@ def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
             response.status_code,
             cid,
         )
+        cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     try:
         payload = response.json()
     except ValueError:
+        cache.set(_cache_key(cid), 'unavailable', UNAVAILABLE_CACHE_SECONDS)
         return 'unavailable'
     if not isinstance(payload, dict) or payload.get('mcp_enabled') is not True:
         cache.set(_cache_key(cid), 'disabled', CACHE_SECONDS)
