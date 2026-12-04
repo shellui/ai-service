@@ -354,6 +354,70 @@ class GlobalAgentConnectionIsolationTests(TestCase):
         response = self.client.get('/ai/v1/mcp/global/agents')
         self.assertEqual(response.status_code, 401)
 
+    def test_dashboard_token_subject_scope_and_token_shape(self):
+        from apps.global_mcp.identity_auth import GlobalIdentityUser, decode_identity_access_token
+
+        def encoded(**overrides):
+            now = timezone.now()
+            claims = {
+                'iss': 'http://id.test',
+                'aud': 'shellui',
+                'email': 'a@example.com',
+                'exp': int((now + timedelta(minutes=5)).timestamp()),
+                'iat': int(now.timestamp()),
+            }
+            claims.update(overrides)
+            return jwt.encode(claims, _PRIVATE, algorithm='RS256', headers={'kid': _SIGNING.kid})
+
+        plain = decode_identity_access_token(encoded(sub='user-a'))
+        self.assertNotIn('scope', plain)
+        self.assertEqual(plain['sub'], 'user-a')
+        account = GlobalIdentityUser(plain)
+        self.assertEqual(account.sub, 'user-a')
+        self.assertEqual(account.iss, 'http://id.test')
+
+        user_id_only = decode_identity_access_token(encoded(user_id='user-a'))
+        self.assertNotIn('sub', user_id_only)
+        self.assertEqual(GlobalIdentityUser(user_id_only).sub, 'user-a')
+        numbered = decode_identity_access_token(encoded(user_id=7))
+        self.assertIsNone(numbered.get('sub'))
+        self.assertEqual(GlobalIdentityUser(numbered).sub, '7')
+
+        paired = decode_identity_access_token(encoded(sub='user-a', user_id='user-a', token_type='access'))
+        self.assertEqual(paired['sub'], 'user-a')
+        listed = self.client.get(
+            '/ai/v1/mcp/global/agents',
+            HTTP_AUTHORIZATION='Bearer ' + encoded(user_id='user-a', token_type='access'),
+        )
+        self.assertEqual(listed.status_code, 200, listed.content)
+        self.assertEqual([row['id'] for row in listed.json()['agents']], [str(self.agent_a.id)])
+
+        refused = (
+            encoded(sub='user-a', user_id='other'),
+            encoded(sub='user-a', nonce='n'),
+            encoded(sub='user-a', token_type='refresh'),
+            encoded(sub='user-a', scope=''),
+            encoded(sub='user-a', scope=['openid']),
+            encoded(user_id=True),
+            encoded(user_id=0),
+        )
+        for token in refused:
+            with self.subTest(token=token[:16]):
+                response = self.client.get('/ai/v1/mcp/global/agents', HTTP_AUTHORIZATION=f'Bearer {token}')
+                self.assertEqual(response.status_code, 401)
+        missing_iss = jwt.encode(
+            {
+                'aud': 'shellui',
+                'sub': 'user-a',
+                'exp': int((timezone.now() + timedelta(minutes=5)).timestamp()),
+            },
+            _PRIVATE,
+            algorithm='RS256',
+            headers={'kid': _SIGNING.kid},
+        )
+        response = self.client.get('/ai/v1/mcp/global/agents', HTTP_AUTHORIZATION=f'Bearer {missing_iss}')
+        self.assertEqual(response.status_code, 401)
+
 
 @override_settings(**SETTINGS)
 class AutoCompanyAccessTests(TestCase):

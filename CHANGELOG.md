@@ -23,7 +23,8 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ### 🔒 Security
 
-- Downstream MCP calls use `post_downstream` from shellui-django. That helper drops `Cookie` and does not follow redirects. The dependency is shellui-django commit `86b7ef0` (package version 0.10.2).
+- Downstream MCP calls use `post_downstream` from shellui-django. That helper drops `Cookie` and does not follow redirects. The dependency is `shellui-django[mcp,otel]==0.10.3`.
+- Identity dashboard access tokens may omit `scope`. The subject is `sub`, or `user_id` when `sub` is absent. A present `sub` is left unchanged. A `nonce` is refused. When `token_type` is present it must be `access`. The subject is read together with `iss`, because a subject is not unique across regions.
 - Connect with Shellui stores each admin session (`shellui_admin_sso_adminssosession`, additive migration) so a revoked staff sign-in can end that Django session. Run migrate.
 - Identity calls, including the OIDC code exchange that sends the client secret, do not follow redirects.
 - `RATE_LIMIT_TRUSTED_PROXIES` accepts CIDR ranges and every spelling of an IPv6 address. An empty list logs a startup warning, and rate limits ignore `X-Forwarded-For`.
