@@ -85,7 +85,7 @@ RUN test "$(printf '%s' "$DEBUG" | tr '[:upper:]' '[:lower:]')" = "false" \
 
 RUN useradd --create-home --shell /bin/bash appuser \
     && chown -R appuser:appuser /app \
-    && chmod +x /app/tools/docker-entrypoint.sh
+    && chmod +x /app/tools/docker-entrypoint.sh /app/tools/docker-healthcheck.sh
 
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -94,10 +94,12 @@ VOLUME ["/app/data"]
 EXPOSE 8000
 
 # Liveness only (no DB or Redis). Passes in worker mode. See tools/healthcheck.py.
-# Runs as appuser. The image has no USER instruction (Trivy DS-0002): the entrypoint
-# must start as root to chown an existing data volume, then setpriv to appuser.
+# tools/docker-healthcheck.sh uses setpriv only when the check is root. A container
+# that already runs non-root runs the check as that user. The image has no USER
+# instruction (Trivy DS-0002): the entrypoint must start as root to chown an existing
+# data volume, then setpriv to appuser.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=5s --retries=3 \
-  CMD ["setpriv", "--reuid=appuser", "--regid=appuser", "--init-groups", "--", "python", "/app/tools/healthcheck.py"]
+  CMD ["/app/tools/docker-healthcheck.sh"]
 
 # No USER. A blanket USER appuser skips chown and breaks root-owned Coolify volumes.
 # tools/docker-entrypoint.sh is root only for chown and setpriv. gunicorn and Celery run as appuser.

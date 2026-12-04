@@ -6,6 +6,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import jwt
+import requests
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.test import Client, SimpleTestCase, override_settings
 from jwt.algorithms import RSAAlgorithm
@@ -53,6 +54,7 @@ def _decode(token: str, key) -> dict:
 
 def _ok_response(document: dict) -> MagicMock:
     response = MagicMock()
+    response.status_code = 200
     response.raise_for_status.return_value = None
     response.json.return_value = document
     return response
@@ -95,6 +97,24 @@ class JWKSClientRetryTests(SimpleTestCase):
             self.assertRaises(ReadTimeout),
         ):
             client._refresh()
+
+    def test_redirect_is_not_followed(self):
+        response = requests.Response()
+        response.status_code = 302
+        response.url = 'https://id.example/.well-known/jwks.json'
+        response.headers['Location'] = 'https://evil.example/jwks.json'
+        response._content = b'{"keys":[{"kid":"stolen"}]}'
+        client = JWKSClient('https://id.example/.well-known/jwks.json', retries=2)
+        with (
+            patch.object(client._session, 'get', return_value=response) as mock_get,
+            patch('apps.authapi.jwks_client.time.sleep') as mock_sleep,
+            self.assertRaises(HTTPError),
+        ):
+            client._refresh()
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertIs(mock_get.call_args.kwargs.get('allow_redirects'), False)
+        mock_sleep.assert_not_called()
+        self.assertEqual(client.key_count(), 0)
 
     def test_http_400_is_not_retried(self):
         response = MagicMock()

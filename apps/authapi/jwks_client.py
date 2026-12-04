@@ -98,7 +98,13 @@ class JWKSClient:
                     self.url,
                     timeout=self._request_timeout(),
                     headers=_FETCH_HEADERS,
+                    allow_redirects=False,
                 )
+                if 300 <= response.status_code < 400:
+                    raise requests.HTTPError(
+                        f'{response.status_code} redirect from JWKS URL',
+                        response=response,
+                    )
                 response.raise_for_status()
                 return response.json()
             except requests.RequestException as exc:

@@ -91,6 +91,23 @@ class LoopbackRegistrationTests(TestCase):
         request.META['HTTP_X_FORWARDED_FOR'] = '198.51.100.9, 2001:0db8:0000:0000:0000:0000:0000:0001'
         with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['2001:0db8:0000:0000:0000:0000:0000:0001']):
             self.assertEqual(_client_ip(request), '198.51.100.9')
+        request.META['REMOTE_ADDR'] = '::ffff:10.0.0.8'
+        request.META['HTTP_X_FORWARDED_FOR'] = '::ffff:203.0.113.4'
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['10.0.0.0/8']):
+            self.assertEqual(_client_ip(request), '203.0.113.4')
+        request.META['REMOTE_ADDR'] = '10.0.0.8'
+        request.META['HTTP_X_FORWARDED_FOR'] = '198.51.100.9'
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['::ffff:10.0.0.0/104']):
+            self.assertEqual(_client_ip(request), '198.51.100.9')
+        request.META['HTTP_X_FORWARDED_FOR'] = '198.51.100.9, ::ffff:10.0.0.8'
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['10.0.0.0/8']):
+            self.assertEqual(_client_ip(request), '198.51.100.9')
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['::ffff:10.0.0.8']):
+            self.assertEqual(_client_ip(request), '198.51.100.9')
+            request.META['HTTP_X_FORWARDED_FOR'] = '203.0.113.4, not-an-ip'
+            self.assertEqual(_client_ip(request), '10.0.0.8')
+            request.META['HTTP_X_FORWARDED_FOR'] = 'not-an-ip, 203.0.113.4'
+            self.assertEqual(_client_ip(request), '203.0.113.4')
 
     def test_empty_trusted_proxies_logs_a_startup_warning(self):
         from apps.global_mcp import oauth_views

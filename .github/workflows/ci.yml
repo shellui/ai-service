@@ -13,7 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write
   pull-requests: read
 
 jobs:
@@ -177,6 +176,12 @@ jobs:
               ':(exclude).venv' \
               ':(exclude)static/vendor/**'; then
             echo '::error::Use Shellui (product) or shellui (packages); avoid Shell-UI camelCase variants'
+            exit 1
+          fi
+
+          # Supply chain: workflow tokens must not grant actions: write.
+          if git grep -nE '^[ \t]*actions:[ \t]*write[ \t]*(#.*)?$' -- .github/workflows; then
+            echo '::error::Workflow permissions must not grant actions: write'
             exit 1
           fi
 
