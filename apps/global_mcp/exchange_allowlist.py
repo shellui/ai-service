@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
 
@@ -52,6 +52,12 @@ def require_exchange_url(url: str) -> str:
     if not exchange_url_allowed(cleaned):
         raise ExchangeHostRejected()
     return cleaned
+
+
+def exchange_origin(url: str) -> str:
+    """Allowlisted origin only. Drop path, query, and userinfo from the payload."""
+    parts = urlsplit(require_exchange_url(url))
+    return urlunsplit((parts.scheme, parts.netloc, '', '', ''))
 
 
 def _host_allowed(host: str, port: int | None, scheme: str) -> bool:

@@ -19,10 +19,15 @@ logger = logging.getLogger(__name__)
 
 
 class GlobalIdentityUser:
-    """Authenticated identity-global account. ``sub`` is the only authorization key."""
+    """Authenticated identity-global account.
+
+    The subject is ``sub``, or ``user_id`` when ``sub`` is absent. It is paired
+    with ``iss`` because a subject is not unique across regions.
+    """
 
     def __init__(self, claims: dict):
-        self.sub = str(claims.get('sub') or '').strip()
+        self.sub = _access_subject(claims)
+        self.iss = str(claims.get('iss') or '').strip()
         self.email = str(claims.get('email') or '').strip()
         self.claims = claims
         self.is_authenticated = True
@@ -33,6 +38,37 @@ class GlobalIdentityUser:
 
 def identity_audience() -> str:
     return str(getattr(settings, 'GLOBAL_IDENTITY_AUDIENCE', '') or '').strip() or 'shellui'
+
+
+def _subject_claim(value: object) -> str | None:
+    """Non-empty string, or a positive int as a string. None when missing or blank."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise jwt.InvalidTokenError('Token subject is invalid.')
+    return str(value)
+
+
+def _access_subject(claims: dict) -> str:
+    """``sub``, or ``user_id`` when ``sub`` is absent. Does not change ``claims``.
+
+    Both present and different is refused. The result is not unique across
+    regions, so the token must also carry ``iss``.
+    """
+    sub = _subject_claim(claims.get('sub'))
+    user_id = _subject_claim(claims.get('user_id'))
+    if sub and user_id and sub != user_id:
+        raise jwt.InvalidTokenError('Token subject does not match user_id.')
+    subject = sub or user_id
+    if not subject:
+        raise jwt.InvalidTokenError('Token is missing a subject.')
+    issuer = claims.get('iss')
+    if not isinstance(issuer, str) or not issuer.strip():
+        raise jwt.InvalidTokenError('Token is missing an issuer.')
+    return subject
 
 
 def decode_identity_access_token(raw: str) -> dict:
@@ -51,18 +87,22 @@ def decode_identity_access_token(raw: str) -> dict:
         raise jwt.InvalidTokenError('identity-global signing key was not found.')
     issuer = str(getattr(settings, 'GLOBAL_IDENTITY_ISSUER', '') or '').strip().rstrip('/') or None
     audience = identity_audience()
-    options = {'require': ['exp', 'sub']}
+    options = {'require': ['exp', 'iss']}
     kwargs: dict = {'algorithms': ['RS256'], 'options': options}
     if audience:
         kwargs['audience'] = audience
     if issuer:
         kwargs['issuer'] = issuer
     claims = jwt.decode(raw, key=key, **kwargs)
-    token_type = str(claims.get('token_type') or '').strip()
-    if token_type in {'mcp_access', 'saas_api', 'agent_access'}:
+    if 'scope' in claims:
+        scope = claims.get('scope')
+        if not isinstance(scope, str) or not scope.strip():
+            raise jwt.InvalidTokenError('Token scope is invalid.')
+    if 'token_type' in claims and claims.get('token_type') != 'access':
         raise jwt.InvalidTokenError('Token is not an identity-global access token.')
-    if not str(claims.get('sub') or '').strip():
-        raise jwt.InvalidTokenError('Token is missing a subject.')
+    if 'nonce' in claims:
+        raise jwt.InvalidTokenError('Token is not an identity-global access token.')
+    _access_subject(claims)
     return claims
 
 

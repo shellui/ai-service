@@ -107,12 +107,13 @@ def fetch_userinfo(access_token: str) -> dict:
             f'{_identity_internal()}/oauth/userinfo',
             headers={'Authorization': f'Bearer {access_token}', 'Accept': 'application/json'},
             timeout=10,
+            allow_redirects=False,
         )
     except requests.RequestException as exc:
         raise OidcError('server_error', 'Could not verify your Shellui account. Try again.') from exc
     if response.status_code in {401, 403}:
         raise OidcError('access_denied', REGION_ONLY_MESSAGE)
-    if response.status_code >= 400:
+    if response.status_code != 200:
         raise OidcError('server_error', 'Could not verify your Shellui account. Try again.')
     try:
         payload = response.json()
@@ -135,7 +136,10 @@ def _exchange(code: str, verifier: str) -> dict:
             'code_verifier': verifier,
         },
         timeout=10,
+        allow_redirects=False,
     )
+    if 300 <= response.status_code < 400:
+        raise OidcError('server_error', 'identity-global token endpoint redirected.')
     try:
         payload = response.json()
     except ValueError as exc:
@@ -152,8 +156,9 @@ def _jwks() -> dict:
     url = str(settings.GLOBAL_IDENTITY_JWKS_URL or '').strip()
     if not url:
         raise OidcError('server_error', 'identity-global JWKS is not configured.')
-    response = requests.get(url, timeout=10)
-    response.raise_for_status()
+    response = requests.get(url, timeout=10, allow_redirects=False)
+    if response.status_code != 200:
+        raise OidcError('server_error', 'identity-global JWKS could not be loaded.')
     body = response.json()
     if not isinstance(body, dict):
         raise OidcError('server_error', 'identity-global JWKS is not a document.')

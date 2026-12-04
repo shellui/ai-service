@@ -73,6 +73,74 @@ class SaasUrlTests(SimpleTestCase):
                 request_json('GET', 'https://evil.example/collect', token='t')
         request.assert_not_called()
 
+    def test_schema_redirect_is_not_followed(self):
+        from apps.global_mcp.openapi_tools import _fetch_schema
+
+        class Resp:
+            status_code = 302
+
+            def json(self):
+                return {'paths': {}}
+
+        with patch('requests.get', return_value=Resp()) as get:
+            self.assertEqual(_fetch_schema(), {})
+        self.assertEqual(get.call_count, 1)
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
+
+    def test_oidc_code_exchange_does_not_follow_redirects(self):
+        from apps.global_mcp.oidc import OidcError, _exchange
+
+        class Resp:
+            status_code = 302
+
+            def json(self):
+                return {'access_token': 'not-used'}
+
+        with override_settings(
+            GLOBAL_IDENTITY_INTERNAL_URL='https://id.example',
+            GLOBAL_OIDC_CLIENT_ID='service-client',
+            GLOBAL_OIDC_CLIENT_SECRET='test-client-secret',
+            GLOBAL_OIDC_REDIRECT_URI='https://ai.example/oauth/mcp/signin/complete',
+        ):
+            with patch('apps.global_mcp.oidc.requests.post', return_value=Resp()) as post:
+                with self.assertRaises(OidcError):
+                    _exchange('oidc-code', 'verifier')
+        self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
+        self.assertEqual(post.call_args.kwargs['data']['client_secret'], 'test-client-secret')
+
+    def test_oidc_jwks_does_not_follow_redirects(self):
+        from apps.global_mcp.oidc import OidcError, _jwks
+
+        class Resp:
+            status_code = 302
+
+            def json(self):
+                return {'keys': []}
+
+        with override_settings(
+            GLOBAL_IDENTITY_JWKS_DOCUMENT=None,
+            GLOBAL_IDENTITY_JWKS_URL='https://id.example/.well-known/jwks.json',
+        ):
+            with patch('apps.global_mcp.oidc.requests.get', return_value=Resp()) as get:
+                with self.assertRaises(OidcError):
+                    _jwks()
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
+
+    def test_userinfo_redirect_is_not_followed(self):
+        from apps.global_mcp.oidc import OidcError, fetch_userinfo
+
+        class Resp:
+            status_code = 302
+
+            def json(self):
+                return {'sub': '1'}
+
+        with patch('apps.global_mcp.oidc.requests.get', return_value=Resp()) as get:
+            with self.assertRaises(OidcError):
+                fetch_userinfo('access-token')
+        self.assertEqual(get.call_count, 1)
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
+
     def test_request_json_never_follows_a_redirect(self):
         redirected = _response({'detail': 'moved'})
         redirected.status_code = 302

@@ -50,12 +50,20 @@ class McpIdentitySigningTests(SimpleTestCase):
             expected_target='https://identity.test',
         )
 
+    def test_revocation_redirect_is_not_followed(self):
+        with patch('apps.connector.mcp_identity.requests.get') as get:
+            get.return_value.status_code = 302
+            self.assertFalse(mcp_identity._refresh_revocations())
+        self.assertEqual(get.call_count, 1)
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
+
     def test_revocation_poll_is_signed_with_ai_service_key(self):
         with patch('apps.connector.mcp_identity.requests.get') as get:
             get.return_value.status_code = 503
             mcp_identity._refresh_revocations()
         claims = self._verify(_bearer(get.call_args), audience=REVOCATION_AUDIENCE, scope=REVOCATION_SCOPE)
         self.assertEqual(claims['iss'], 'https://ai.test')
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
 
     def _delegated_ok_json(self, **overrides):
         """Minimal valid **200** body matching identity ``d7fe351`` ``_delegated_authority_fixed_payload`` (15 keys)."""
@@ -103,6 +111,7 @@ class McpIdentitySigningTests(SimpleTestCase):
                 },
             )
         self.assertTrue(ok)
+        self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
         claims = self._verify(
             _bearer(post.call_args),
             audience=DELEGATED_AGENT_AUTHORITY_AUDIENCE,

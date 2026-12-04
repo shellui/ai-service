@@ -180,8 +180,8 @@ def _fetch_schema() -> dict:
     base = saas_base()
     if not base:
         return {}
-    response = requests.get(f'{base}/api/schema/', timeout=5)
-    if response.status_code >= 400:
+    response = requests.get(f'{base}/api/schema/', timeout=5, allow_redirects=False)
+    if response.status_code != 200:
         return {}
     try:
         return response.json()

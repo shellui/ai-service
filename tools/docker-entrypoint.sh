@@ -12,10 +12,16 @@ log() {
   echo "entrypoint: $*" >&2
 }
 
-AS_APP=(
-  setpriv --reuid="${APP_USER}" --regid="${APP_USER}" --init-groups --
-  env HOME="/home/${APP_USER}" USER="${APP_USER}"
-)
+if [ "$(id -u)" -eq 0 ]; then
+  AS_APP=(
+    setpriv --reuid="${APP_USER}" --regid="${APP_USER}" --init-groups --
+    env HOME="/home/${APP_USER}" USER="${APP_USER}"
+  )
+else
+  # A non-root uid (for example 1500) cannot chown or setpriv. Run as the current user.
+  log "Started as uid $(id -u), not root. Skipping chown and setpriv."
+  AS_APP=()
+fi
 
 is_true() {
   case "$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
@@ -41,7 +47,7 @@ prepare_data_dir() {
   sqlite_file="${SQLITE_PATH:-/app/data/db.sqlite3}"
   sqlite_dir="$(dirname "${sqlite_file}")"
   mkdir -p "${sqlite_dir}"
-  if id -u "${APP_USER}" >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ] && id -u "${APP_USER}" >/dev/null 2>&1; then
     chown -R "${APP_USER}:${APP_USER}" "${sqlite_dir}"
   fi
 }
@@ -81,6 +87,16 @@ case "${MODE}" in
     "${AS_APP[@]}" python manage.py check --deploy
     gunicorn_cmd
     exec "${AS_APP[@]}" "${GUNICORN_ARGS[@]}"
+    ;;
+  worker)
+    # Root only chowned the data dir. Celery runs as appuser.
+    require_redis_in_production
+    prepare_data_dir
+    if [ "$#" -eq 0 ]; then
+      log "ERROR: worker needs a Celery command, for example: worker celery -A config worker"
+      exit 1
+    fi
+    exec "${AS_APP[@]}" "$@"
     ;;
   *)
     prepare_data_dir

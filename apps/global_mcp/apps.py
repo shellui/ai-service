@@ -8,3 +8,6 @@ class GlobalMcpConfig(AppConfig):
 
     def ready(self) -> None:
         from . import grants  # noqa: F401
+        from .oauth_views import warn_empty_rate_limit_proxies
+
+        warn_empty_rate_limit_proxies()

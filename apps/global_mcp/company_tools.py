@@ -7,11 +7,12 @@ import time
 import uuid
 from typing import Any
 
-import requests
+import requests  # tests patch requests.post; post_downstream calls the same function
+from shellui_django.mcp import post_downstream
 
 from apps.global_mcp.approvals import approval_url
 from apps.global_mcp.exchange import ExchangeError, regional_access_token
-from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, require_exchange_url
+from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, exchange_origin, require_exchange_url
 from apps.global_mcp.grants import (
     active_grant,
     auto_grant,
@@ -258,8 +259,8 @@ def forward_company_tool(
     if missing is not None:
         return missing
     try:
-        ai_url = require_exchange_url(ai_url).rstrip('/')
-        identity_url = require_exchange_url(identity_url).rstrip('/')
+        ai_url = exchange_origin(ai_url)
+        identity_url = exchange_origin(identity_url)
     except ExchangeHostRejected:
         return {'error': 'Region URL is not an allowed exchange host.'}
     resource = f'{ai_url}/c/{int(regional_id)}/mcp'
@@ -304,26 +305,27 @@ def forward_company_tool(
     )
 
 
-def _regional_post(url: str, **kwargs):
+def _regional_post(url: str, *, payload: dict, token: str, headers: dict, timeout: float):
+    """POST JSON to a regional MCP URL. Cookie headers are dropped and redirects are not followed."""
     try:
         target = require_exchange_url(url)
     except ExchangeHostRejected:
         return None
-    kwargs['allow_redirects'] = False
-    return requests.post(region_internal(target), **kwargs)
+    extra = {key: value for key, value in headers.items() if key.lower() != 'authorization'}
+    return post_downstream(region_internal(target), payload, token, timeout, headers=extra)
 
 
 def call_regional(url: str, token: str, tool: str, arguments: dict, *, correlation_id: str) -> dict:
     response = _regional_post(
         url,
-        json={
+        payload={
             'jsonrpc': '2.0',
             'id': 1,
             'method': 'tools/call',
             'params': {'name': tool, 'arguments': arguments or {}},
         },
+        token=token,
         headers={
-            'Authorization': f'Bearer {token}',
             'Accept': 'application/json, text/event-stream',
             'Content-Type': 'application/json',
             CORRELATION_HEADER: correlation_id,
@@ -367,7 +369,6 @@ def relay_elicitation_answer(relay_call: dict, result: dict | None) -> dict:
         'result': answer.get('result', answer),
     }
     headers = {
-        'Authorization': f"Bearer {relay_call['token']}",
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
         CORRELATION_HEADER: str(relay_call.get('correlation_id') or ''),
@@ -377,7 +378,8 @@ def relay_elicitation_answer(relay_call: dict, result: dict | None) -> dict:
         headers['Mcp-Session-Id'] = session_id
     response = _regional_post(
         str(relay_call['url']),
-        json=rpc,
+        payload=rpc,
+        token=str(relay_call['token']),
         headers=headers,
         timeout=float(getattr(settings, 'MCP_GATEWAY_DOWNSTREAM_TIMEOUT_SECONDS', 15) or 15),
     )
