@@ -8,7 +8,7 @@ from typing import Any
 import requests
 from django.core.cache import cache
 
-from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, require_exchange_url
+from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, exchange_origin, require_exchange_url
 from apps.global_mcp.models import GlobalAgent
 from apps.global_mcp.resources import region_internal
 from apps.global_mcp.tokens import issue_subject_token
@@ -44,7 +44,7 @@ def regional_access_token(
     setup: dict | None = None,
 ) -> str:
     try:
-        identity = require_exchange_url(identity_url).rstrip('/')
+        identity = exchange_origin(identity_url)
         require_exchange_url(resource)
     except ExchangeHostRejected as exc:
         raise ExchangeError('invalid_target', str(exc)) from exc

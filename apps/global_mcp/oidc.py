@@ -107,12 +107,13 @@ def fetch_userinfo(access_token: str) -> dict:
             f'{_identity_internal()}/oauth/userinfo',
             headers={'Authorization': f'Bearer {access_token}', 'Accept': 'application/json'},
             timeout=10,
+            allow_redirects=False,
         )
     except requests.RequestException as exc:
         raise OidcError('server_error', 'Could not verify your Shellui account. Try again.') from exc
     if response.status_code in {401, 403}:
         raise OidcError('access_denied', REGION_ONLY_MESSAGE)
-    if response.status_code >= 400:
+    if response.status_code != 200:
         raise OidcError('server_error', 'Could not verify your Shellui account. Try again.')
     try:
         payload = response.json()

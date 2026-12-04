@@ -38,9 +38,14 @@ USER_CODE_ATTEMPTS_PER_TEN_MINUTES = 30
 _NO_STORE = {'Cache-Control': 'no-store', 'Pragma': 'no-cache'}
 
 
+_SESSION_DEVICE_CODE = 'global_mcp_device_code'
+_SESSION_DEVICE_CONFIRMED = 'global_mcp_device_confirmed'
+
+
 def _client_ip(request: HttpRequest) -> str:
-    forwarded = (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip()
-    return forwarded or (request.META.get('REMOTE_ADDR') or 'unknown')
+    from apps.global_mcp.oauth_views import _client_ip as oauth_client_ip
+
+    return oauth_client_ip(request)
 
 
 def _over_limit(key: str, limit: int, window: int) -> bool:
@@ -151,6 +156,38 @@ def _code_page(request: HttpRequest, *, error: str = '', status: int = 200, user
     )
 
 
+def _display_code(raw: str) -> str:
+    normalized = normalize_user_code(raw)
+    if len(normalized) == USER_CODE_LENGTH:
+        return f'{normalized[:4]}-{normalized[4:]}'
+    return (raw or '').strip()
+
+
+def _clear_device_login(request: HttpRequest) -> None:
+    from apps.global_mcp.oauth_views import _SESSION_DEVICE
+
+    request.session.pop(_SESSION_DEVICE, None)
+    request.session.pop(_SESSION_DEVICE_CODE, None)
+    request.session.pop(_SESSION_DEVICE_CONFIRMED, None)
+
+
+def _code_confirmed(request: HttpRequest, row: McpDeviceAuthorization) -> bool:
+    return request.session.get(_SESSION_DEVICE_CONFIRMED) == str(row.id)
+
+
+def _confirm_page(request: HttpRequest, row: McpDeviceAuthorization, *, status: int = 200) -> HttpResponse:
+    return render(
+        request,
+        'global_mcp/device_confirm.html',
+        {
+            'user_code': request.session.get(_SESSION_DEVICE_CODE) or '',
+            'client_name': row.client.client_name or 'MCP client',
+            'docs_url': DOCS_URL,
+        },
+        status=status,
+    )
+
+
 def _lookup_code(request: HttpRequest, raw: str) -> HttpResponse | None:
     """Store the matching device login in the session. Return a page on error."""
     from apps.global_mcp.oauth_views import _SESSION_DEVICE
@@ -169,18 +206,47 @@ def _lookup_code(request: HttpRequest, raw: str) -> HttpResponse | None:
             user_code=raw,
         )
     request.session[_SESSION_DEVICE] = str(row.id)
+    request.session[_SESSION_DEVICE_CODE] = _display_code(raw)
+    request.session.pop(_SESSION_DEVICE_CONFIRMED, None)
     return None
+
+
+def _consent_page(request: HttpRequest, row: McpDeviceAuthorization, user: dict) -> HttpResponse:
+    from apps.global_mcp.oauth_views import consent_context
+
+    return render(
+        request,
+        'global_mcp/consent.html',
+        consent_context(
+            row.client,
+            user,
+            hidden_name='device',
+            hidden_value=row.id,
+            user_code=str(request.session.get(_SESSION_DEVICE_CODE) or ''),
+        ),
+    )
+
+
+def _after_code_confirmed(request: HttpRequest, row: McpDeviceAuthorization) -> HttpResponse:
+    from apps.global_mcp.oauth_views import _SESSION_USER, _message
+
+    user = request.session.get(_SESSION_USER)
+    if not isinstance(user, dict) or not user.get('sub'):
+        try:
+            # Session already holds this device id. signin_complete requires the same id.
+            return HttpResponseRedirect(oidc.begin(device=row))
+        except Exception:
+            return _message(request, 'Sign-in is not available right now. Try again later.', status=503, title='Sign-in unavailable')
+    return _consent_page(request, row, user)
 
 
 @require_http_methods(['GET', 'POST'])
 def device_verify(request: HttpRequest):
-    """GET/POST /oauth/mcp/device. Code entry, sign-in, then consent."""
+    """GET/POST /oauth/mcp/device. Code entry, confirm the code, sign-in, then consent."""
     from apps.global_mcp.oauth_views import (
-        _SESSION_DEVICE,
         _SESSION_USER,
         _message,
         _oauth_ready,
-        consent_context,
         create_agent_from_consent,
     )
 
@@ -190,33 +256,45 @@ def device_verify(request: HttpRequest):
         page = _lookup_code(request, request.GET['user_code'])
         if page is not None:
             return page
-        return HttpResponseRedirect('/oauth/mcp/device')
+        row = _pending_for_session(request)
+        if row is None:
+            return _code_page(request)
+        return _confirm_page(request, row)
     if request.method == 'POST' and 'decision' not in request.POST:
+        if request.POST.get('confirm_code'):
+            row = _pending_for_session(request)
+            if row is None:
+                return _message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired')
+            posted = normalize_user_code(request.POST.get('confirm_code') or '')
+            expected = normalize_user_code(str(request.session.get(_SESSION_DEVICE_CODE) or ''))
+            if not expected or posted != expected:
+                return _confirm_page(request, row, status=400)
+            request.session[_SESSION_DEVICE_CONFIRMED] = str(row.id)
+            return _after_code_confirmed(request, row)
         page = _lookup_code(request, request.POST.get('user_code') or '')
         if page is not None:
             return page
-        return HttpResponseRedirect('/oauth/mcp/device')
+        row = _pending_for_session(request)
+        if row is None:
+            return _code_page(request)
+        return _confirm_page(request, row)
 
     row = _pending_for_session(request)
     if row is None:
         if request.method == 'POST':
             return _message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired')
         return _code_page(request)
+    if not _code_confirmed(request, row):
+        if request.method == 'POST':
+            return _confirm_page(request, row, status=400)
+        return _confirm_page(request, row)
     user = request.session.get(_SESSION_USER)
     if not isinstance(user, dict) or not user.get('sub'):
         if request.method == 'POST':
             return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
-        try:
-            # Session already holds this device id. signin_complete requires the same id.
-            return HttpResponseRedirect(oidc.begin(device=row))
-        except Exception:
-            return _message(request, 'Sign-in is not available right now. Try again later.', status=503, title='Sign-in unavailable')
+        return _after_code_confirmed(request, row)
     if request.method == 'GET':
-        return render(
-            request,
-            'global_mcp/consent.html',
-            consent_context(row.client, user, hidden_name='device', hidden_value=row.id),
-        )
+        return _consent_page(request, row, user)
     if str(request.POST.get('device') or '') != str(row.id):
         return _message(request, 'This device login does not match your session. Start again from your agent.', status=400, title='Session mismatch')
     decision = request.POST.get('decision') or ''
@@ -229,12 +307,12 @@ def device_verify(request: HttpRequest):
         if decision != 'allow':
             locked.status = McpDeviceAuthorization.STATUS_DENIED
             locked.save(update_fields=['status', 'owner_sub', 'decided_at'])
-            request.session.pop(_SESSION_DEVICE, None)
+            _clear_device_login(request)
             return _message(request, 'Access denied. Your agent will not connect.', status=200, title='Access denied')
         locked.agent = create_agent_from_consent(request, locked.client, user)
         locked.status = McpDeviceAuthorization.STATUS_APPROVED
         locked.save(update_fields=['status', 'owner_sub', 'decided_at', 'agent'])
-    request.session.pop(_SESSION_DEVICE, None)
+    _clear_device_login(request)
     return _message(request, 'Approved. Return to your agent. It connects on its next check.', status=200, title='Agent approved')
 
 

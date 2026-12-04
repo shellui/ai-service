@@ -143,6 +143,53 @@ class ExchangeAllowlistTests(TestCase):
         self.assertEqual(result['error'], 'Region URL is not an allowed exchange host.')
         post.assert_not_called()
 
+    @override_settings(REGIONAL_EXCHANGE_ALLOWED_HOSTS=['id.ch.shellui.com', 'ai.ch.shellui.com'])
+    def test_company_payload_path_is_called_at_the_origin_only(self):
+        company = _company(
+            ai_url='https://ai.ch.shellui.com/other',
+            identity_url='https://id.ch.shellui.com/other',
+        )
+        maybe_setup_grant(self.agent, company)
+
+        class Resp:
+            def __init__(self, payload):
+                self.status_code = 200
+                self.headers = {}
+                self.text = ''
+                self._payload = payload
+
+            def json(self):
+                return self._payload
+
+        calls = []
+
+        def post(url, **kwargs):
+            calls.append((url, kwargs.get('allow_redirects')))
+            if str(url).endswith('/oauth/mcp/token'):
+                return Resp({'access_token': 'regional', 'expires_in': 60})
+            return Resp({'result': {'ok': True}})
+
+        with (
+            patch('apps.global_mcp.exchange.requests.post', side_effect=post),
+            patch('apps.global_mcp.company_tools.requests.post', side_effect=post),
+        ):
+            result = forward_company_tool(
+                self.agent,
+                company,
+                'identity_list_users',
+                {},
+                correlation_id='corr',
+            )
+        self.assertNotIn('error', result)
+        self.assertEqual(
+            [url for url, _followed in calls],
+            [
+                'https://id.ch.shellui.com/oauth/mcp/token',
+                'https://ai.ch.shellui.com/c/42/mcp',
+            ],
+        )
+        self.assertEqual([followed for _url, followed in calls], [False, False])
+
     @override_settings(REGIONAL_EXCHANGE_ALLOWED_HOSTS=['ai.shellui.com'])
     def test_call_regional_refuses_an_unlisted_host(self):
         with patch('apps.global_mcp.company_tools.requests.post') as post:

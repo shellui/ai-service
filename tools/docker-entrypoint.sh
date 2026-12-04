@@ -82,6 +82,16 @@ case "${MODE}" in
     gunicorn_cmd
     exec "${AS_APP[@]}" "${GUNICORN_ARGS[@]}"
     ;;
+  worker)
+    # Root only chowned the data dir. Celery runs as appuser.
+    require_redis_in_production
+    prepare_data_dir
+    if [ "$#" -eq 0 ]; then
+      log "ERROR: worker needs a Celery command, for example: worker celery -A config worker"
+      exit 1
+    fi
+    exec "${AS_APP[@]}" "$@"
+    ;;
   *)
     prepare_data_dir
     exec "${AS_APP[@]}" "${MODE}" "$@"

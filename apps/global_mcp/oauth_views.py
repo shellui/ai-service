@@ -81,8 +81,25 @@ def protected_resource_metadata(request: HttpRequest):
 
 
 def _client_ip(request: HttpRequest) -> str:
-    forwarded = (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip()
-    return forwarded or (request.META.get('REMOTE_ADDR') or '')
+    """Peer address for rate limits.
+
+    Ignore a client-supplied ``X-Forwarded-For`` value. Use ``REMOTE_ADDR``.
+    When that peer is listed in ``RATE_LIMIT_TRUSTED_PROXIES``, use the hop
+    that proxy added (the rightmost address that is not itself trusted).
+    """
+    remote = (request.META.get('REMOTE_ADDR') or '').strip()
+    trusted = {
+        str(item).strip()
+        for item in (getattr(settings, 'RATE_LIMIT_TRUSTED_PROXIES', ()) or ())
+        if str(item).strip()
+    }
+    if not remote or remote not in trusted:
+        return remote or 'unknown'
+    hops = [part.strip() for part in (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',') if part.strip()]
+    for hop in reversed(hops):
+        if hop not in trusted:
+            return hop
+    return remote
 
 
 @csrf_exempt
@@ -328,6 +345,7 @@ def consent_context(
     hidden_name: str,
     hidden_value,
     redirect_uri: str = '',
+    user_code: str = '',
 ) -> dict:
     """Shared consent page context for browser and device login."""
     return {
@@ -340,6 +358,7 @@ def consent_context(
         'region_message': REGION_ONLY_MESSAGE,
         'resource': mcp_resource(),
         'redirect_uri': redirect_uri,
+        'user_code': user_code,
     }
 
 

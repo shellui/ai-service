@@ -156,6 +156,9 @@ CSRF_TRUSTED_ORIGINS = _env_csv(
     ),
 )
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Empty: rate limits use REMOTE_ADDR and ignore X-Forwarded-For.
+# When set, only a peer in this list may supply the client hop (the rightmost untrusted address).
+RATE_LIMIT_TRUSTED_PROXIES = _env_csv('RATE_LIMIT_TRUSTED_PROXIES', ())
 
 
 def _project_version():

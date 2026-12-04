@@ -72,7 +72,7 @@ class CompanyMcpStatusFetchTests(TestCase):
             get.return_value = enabled
             self.assertEqual(fetch_company_mcp_policy(10), 'enabled')
 
-    def test_missing_company_is_enabled(self):
+    def test_missing_company_is_unavailable(self):
         with (
             patch('apps.connector.company_mcp_status._revocation_headers', return_value={}),
             patch('apps.connector.company_mcp_status._http_get') as get,
@@ -80,7 +80,21 @@ class CompanyMcpStatusFetchTests(TestCase):
             missing = Mock()
             missing.status_code = 404
             get.return_value = missing
-            self.assertEqual(fetch_company_mcp_policy(99), 'enabled')
+            self.assertEqual(fetch_company_mcp_policy(99), 'unavailable')
+            self.assertEqual(get.call_count, 1)
+            self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
+
+    def test_redirect_is_not_followed(self):
+        with (
+            patch('apps.connector.company_mcp_status._revocation_headers', return_value={}),
+            patch('apps.connector.company_mcp_status._http_get') as get,
+        ):
+            moved = Mock()
+            moved.status_code = 302
+            get.return_value = moved
+            self.assertEqual(fetch_company_mcp_policy(10), 'unavailable')
+            self.assertEqual(get.call_count, 1)
+            self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
 
     def test_identity_error_is_unavailable_and_cached(self):
         with (
@@ -177,3 +191,24 @@ class CompanyMcpDisabledEndpointTests(TestCase):
             )
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json(), {'error': 'identity_unavailable'})
+
+    def test_endpoint_unavailable_when_identity_returns_404(self):
+        from apps.connector.company_mcp_status import company_mcp_is_disabled as real_policy
+
+        missing = Mock()
+        missing.status_code = 404
+        with (
+            patch('apps.connector.mcp_views.company_mcp_is_disabled', side_effect=real_policy),
+            patch('apps.connector.company_mcp_status._revocation_headers', return_value={}),
+            patch('apps.connector.company_mcp_status._http_get', return_value=missing) as get,
+        ):
+            response = self.client.post(
+                '/c/10/mcp',
+                data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'}),
+                content_type='application/json',
+                **self._auth(),
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'error': 'identity_unavailable'})
+        self.assertEqual(get.call_count, 1)
+        self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
