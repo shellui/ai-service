@@ -121,7 +121,7 @@ OPTIONAL = (
     Var(
         'RATE_LIMIT_TRUSTED_PROXIES',
         '',
-        'Addresses or CIDR ranges allowed to set the OAuth rate-limit hop. IPv6 spellings match. Empty uses REMOTE_ADDR and logs a startup warning.',
+        'Addresses or CIDR ranges allowed to set the OAuth rate-limit hop. IPv4-mapped IPv6 matches the IPv4 form. A non-IP hop is rejected. Empty uses REMOTE_ADDR and logs a startup warning.',
     ),
     Var('CORS_ALLOW_ALL_ORIGINS', 'true', 'CORS and HTTPS'),
     Var('CORS_ALLOW_CREDENTIALS', 'false'),

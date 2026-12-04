@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [0.7.3] - 2026-12-04
+
+### 🔒 Security
+
+- The identity JWKS fetch does not follow HTTP redirects. A 3xx response is a failed fetch.
+- OAuth rate limits reject an `X-Forwarded-For` hop that is not an IP address and use the peer address instead.
+- `RATE_LIMIT_TRUSTED_PROXIES` matches an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) with the IPv4 CIDR, and an IPv4 peer with an IPv4-mapped CIDR.
+- The Docker health check drops to `appuser` with `setpriv` only when the check is root. A container that already runs as a non-root user still passes the check.
+- A `TRACE` request gets 405 with the same security headers as other responses (`X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `X-Frame-Options`).
+
 ## [0.7.2] - 2026-12-04
 
 ### 🔒 Security

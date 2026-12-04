@@ -158,8 +158,9 @@ CSRF_TRUSTED_ORIGINS = _env_csv(
 )
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 # Empty: rate limits use REMOTE_ADDR and ignore X-Forwarded-For. Startup logs a warning.
-# Entries are addresses or CIDR ranges. IPv6 spellings match. Only a trusted peer may
-# supply the client hop (the rightmost untrusted address).
+# Entries are addresses or CIDR ranges. IPv6 spellings match, including IPv4-mapped
+# (::ffff:a.b.c.d). Only a trusted peer may supply the client hop (the rightmost
+# untrusted address). A hop that is not an IP is rejected.
 RATE_LIMIT_TRUSTED_PROXIES = _env_csv('RATE_LIMIT_TRUSTED_PROXIES', ())
 
 
@@ -275,6 +276,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Innermost, so SecurityMiddleware and XFrameOptionsMiddleware still set headers.
+    'config.request_context.RejectTraceMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
