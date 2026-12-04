@@ -18,7 +18,8 @@ _http_get = requests.get
 
 STATUS_PATH = '/api/v1/mcp/internal/company-mcp-status'
 CACHE_PREFIX = 'mcp:company_mcp_enabled:'
-CACHE_SECONDS = 15
+# Bound: an enabled or disabled result is reused for 5 seconds.
+CACHE_SECONDS = 5
 UNAVAILABLE_CACHE_SECONDS = 3
 HTTP_TIMEOUT = (1, 2)
 
@@ -35,6 +36,7 @@ def fetch_company_mcp_policy(company_id: int) -> CompanyMcpPolicy:
     ``unavailable`` means the check could not run and is cached briefly.
     ``enabled`` is accepted only from HTTP 200 with ``mcp_enabled`` true.
     Every other status, including 404 and 3xx, is ``unavailable``.
+    Enabled and disabled results are cached for 5 seconds. Unavailable is cached for 3 seconds.
     Identity 0.16.3 or newer is required.
     """
     cid = int(company_id)

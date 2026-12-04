@@ -40,7 +40,7 @@ jobs:
       IDENTITY_JWKS_URL: http://localhost:8000/.well-known/jwks.json
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -54,7 +54,7 @@ jobs:
         run: uv sync --frozen --no-dev --group test
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26'
           cache: npm
@@ -80,35 +80,35 @@ jobs:
 
       # Optional repo variable IDENTITY_SERVICE_REF (commit SHA or branch) to test against identity changes not yet on develop.
       - name: Checkout identity-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: shellui/identity-service
           ref: ${{ vars.IDENTITY_SERVICE_REF || 'develop' }}
           path: .e2e-identity
 
       - name: Checkout storage-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: shellui/storage-service
           ref: ${{ vars.STORAGE_SERVICE_REF || 'develop' }}
           path: .e2e-storage-service
 
       - name: Checkout hosting-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: shellui/hosting-service
           ref: ${{ vars.HOSTING_SERVICE_REF || 'develop' }}
           path: .e2e-hosting-service
 
       - name: Checkout email-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: shellui/email-service
           ref: ${{ vars.EMAIL_SERVICE_REF || 'develop' }}
           path: .e2e-email-service
 
       - name: Checkout saas-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         continue-on-error: true
         with:
           repository: shellui/saas-service
@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -131,10 +131,15 @@ jobs:
         run: |
           set -euo pipefail
           version=8.28.0
+          # Published sha256 of gitleaks_8.28.0_linux_x64.tar.gz
+          expected=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
           install_dir="${RUNNER_TEMP}/gitleaks"
+          archive="${install_dir}/gitleaks.tar.gz"
           mkdir -p "${install_dir}"
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
-            | tar -xz -C "${install_dir}" gitleaks
+            -o "${archive}"
+          echo "${expected}  ${archive}" | sha256sum -c -
+          tar -xz -C "${install_dir}" -f "${archive}" gitleaks
           "${install_dir}/gitleaks" detect --source . --verbose --redact --exit-code 1
 
       - name: Install uv
@@ -190,10 +195,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Link check (lychee)
-        uses: lycheeverse/lychee-action@v2
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2
         with:
           args: >-
             --config .lychee.toml
@@ -210,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Full docs.shellui.com build requires shellui/shellui to register the ai service
       # in DOCS_SERVICES (same as identity, storage, hosting). Until then, validate sources.
@@ -232,10 +237,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout ai-service
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Checkout identity-service (develop)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: shellui/identity-service
           ref: ${{ vars.IDENTITY_SERVICE_REF || 'develop' }}
@@ -255,14 +260,14 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26'
           cache: npm
           cache-dependency-path: tools/mcp-e2e/clients/package-lock.json
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Run MCP client conformance
         env:
@@ -275,13 +280,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           target: production

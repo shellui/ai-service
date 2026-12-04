@@ -37,7 +37,7 @@ Identity verifies delegation requests with `AI_SERVICE_JWKS` / `AI_SERVICE_JWKS_
 | `MCP_TOOLS_LIST_MODE` | `discovery`. `discovery` returns the short search catalog. `all` returns every operational tool. |
 | `MCP_GATEWAY_DOWNSTREAM_TIMEOUT_SECONDS` | `5` |
 | `MCP_RATE_LIMIT_AGENT` | `120` |
-| `RATE_LIMIT_TRUSTED_PROXIES` | empty. OAuth registration and device-code limits use `REMOTE_ADDR`. When this list names the proxy that connects to the process, the limit uses the hop that proxy added and ignores earlier `X-Forwarded-For` values. |
+| `RATE_LIMIT_TRUSTED_PROXIES` | empty. OAuth registration and device-code limits use `REMOTE_ADDR`. An entry is an IP address or a CIDR range, and every spelling of an IPv6 address matches. When this list names the proxy that connects to the process, the limit uses the hop that proxy added and ignores earlier `X-Forwarded-For` values. An empty list logs a startup warning: `X-Forwarded-For` is ignored. |
 | `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS` | `900` | Maximum `exp - iat` for RS256 approval assertions to identity (setup flows need 600–900s; align with identity `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS`). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MIN_SECONDS` | `600` | Lower bound for signed `mcp_session_ttl_seconds` during setup (must match identity). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MAX_SECONDS` | `900` | Upper bound for the same. |
@@ -91,7 +91,7 @@ Required when `DEBUG=false` and `AI_SERVICE_MODE=global`: `GLOBAL_IDENTITY_URL`,
 | `AI_SERVICE_MODE` | `region` |
 | `GLOBAL_IDENTITY_URL` | empty. Public identity-global origin. The browser is sent to `{url}/oauth/authorize`. |
 | `GLOBAL_IDENTITY_INTERNAL_URL` | `GLOBAL_IDENTITY_URL`. Token and userinfo calls. |
-| `GLOBAL_REGION_INTERNAL_URLS` | empty. Comma list of `public=internal` origins for server-side calls to regions (token exchange and regional MCP), for example `https://id.eu.shellui.com=http://identity-eu:8000,https://ai.eu.shellui.com=http://ai-eu:8000`. The MCP `resource` and token audiences keep the public URL. |
+| `GLOBAL_REGION_INTERNAL_URLS` | empty. Comma list of `public=internal` origins for server-side calls to regions (token exchange and regional MCP), for example `https://id.eu.shellui.com=http://identity-eu:8000,https://ai.eu.shellui.com=http://ai-eu:8000`. A public origin matches after the host is lowercased, a trailing dot is removed, and the default port (`:443` or `:80`) is dropped. The MCP `resource` and token audiences keep the public URL. |
 | `GLOBAL_IDENTITY_ISSUER` | empty |
 | `GLOBAL_IDENTITY_AUDIENCE` | `shellui`. `aud` of identity-global access tokens used by the dashboard connections API (identity-global `JWT_AUDIENCE`). |
 | `GLOBAL_IDENTITY_JWKS` | empty. Pinned identity-global JWKS JSON. One pair of wrapping quotes is ignored, so a Compose env file can quote the document. The dev stack copies host `GLOBAL_JWKS` into this name. |
@@ -127,7 +127,7 @@ Global MCP access tokens use `aud` `{AI_PUBLIC_URL}/mcp`. SaaS API tokens use `a
 
 With `ADMIN_SSO_CLIENT_ID` and `ADMIN_SSO_CLIENT_SECRET` set, `/admin/` shows **Connect with Shellui** first. Staff sign in on identity with their email, password and authenticator code, and the service checks the RS256 `id_token` (issuer, audience, nonce, `amr` with `otp`, and `is_staff` or `is_superuser`). Users are matched by identity subject. Staff flags follow identity on every sign-in. The username and password form stays below the button for accounts made with `createsuperuser`. Without a client ID only that form is shown.
 
-Register the service on identity as an `OIDC_CLIENTS` entry with `"shellui_staff_admin": true` and the redirect URI `https://<service host>/admin/sso/callback/`. `ADMIN_SSO_ISSUER` is the identity origin, `https://id.shellui.com` by default. `ADMIN_SSO_JWKS` pins its JWKS on one line. Empty fetches `{issuer}/.well-known/jwks.json`. Set `ADMIN_SSO_REDIRECT_URI` in production to the registered callback URL, so it does not depend on the `Host` header or proxy settings. An identity superuser is a superuser here too. Run `migrate` once: it adds the `shellui_admin_sso_adminssolink` table. See `docs/admin-sso.md` in [shellui-django](https://github.com/shellui/django-commons).
+Register the service on identity as an `OIDC_CLIENTS` entry with `"shellui_staff_admin": true` and the redirect URI `https://<service host>/admin/sso/callback/`. `ADMIN_SSO_ISSUER` is the identity origin, `https://id.shellui.com` by default. `ADMIN_SSO_JWKS` pins its JWKS on one line. Empty fetches `{issuer}/.well-known/jwks.json`. Set `ADMIN_SSO_REDIRECT_URI` in production to the registered callback URL, so it does not depend on the `Host` header or proxy settings. An identity superuser is a superuser here too. Run `migrate` once: it adds `shellui_admin_sso_adminssolink` and `shellui_admin_sso_adminssosession`. See `docs/admin-sso.md` in [shellui-django](https://github.com/shellui/django-commons).
 
 ## OpenTelemetry
 

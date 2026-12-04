@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import jwt
 import requests
 from django.core.cache import cache
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from apps.authapi.ai_service_jwks import (
     compute_rsa_kid,
@@ -627,6 +627,9 @@ class McpGatewayTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(mint.call_args.kwargs.get('delegated_action'), 'list_buckets')
         post.assert_called_once()
+        self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
+        sent = {str(key).lower() for key in (post.call_args.kwargs.get('headers') or {})}
+        self.assertNotIn('cookie', sent)
 
     def test_token_for_other_company_is_refused(self, _rev_ok):
         # aud names company 11 and matches the URL, but company_id is 10: refuse.
@@ -1082,3 +1085,26 @@ class McpGatewayTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json().get('error'), 'global_binding_invalid')
+
+
+class PostDownstreamTests(SimpleTestCase):
+    def test_cookie_is_dropped_and_redirect_is_refused(self):
+        from shellui_django.mcp import post_downstream
+
+        with patch('shellui_django.mcp.gateway.requests.post') as post:
+            post.return_value.status_code = 200
+            post_downstream(
+                'https://storage.test/mcp',
+                {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'},
+                'downstream-token',
+                5,
+                headers={'Cookie': 'session=secret', 'X-Request-Id': 'abc'},
+            )
+            sent = {str(key).lower(): value for key, value in post.call_args.kwargs['headers'].items()}
+            self.assertNotIn('cookie', sent)
+            self.assertEqual(sent['authorization'], 'Bearer downstream-token')
+            self.assertEqual(sent['x-request-id'], 'abc')
+            self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
+            post.return_value.status_code = 302
+            with self.assertRaises(requests.RequestException):
+                post_downstream('https://storage.test/mcp', {}, 'downstream-token', 5)

@@ -299,6 +299,7 @@ def verify_live_delegated_agent_authority_detail(
             json=body,
             headers={'Authorization': f'Bearer {assertion}', 'Content-Type': 'application/json'},
             timeout=5,
+            allow_redirects=False,
         )
     except requests.RequestException as exc:
         logger.warning('MCP delegated authority check transport error: %s', type(exc).__name__)
@@ -495,7 +496,7 @@ def _refresh_revocations() -> bool:
     response: requests.Response | None = None
     for attempt in range(12):
         try:
-            response = requests.get(url, headers=headers, timeout=5)
+            response = requests.get(url, headers=headers, timeout=5, allow_redirects=False)
         except requests.RequestException as exc:
             logger.warning('MCP revocation poll failed: %s', type(exc).__name__)
             response = None
@@ -507,7 +508,7 @@ def _refresh_revocations() -> bool:
     if response is None:
         _mark_revocation_untrusted()
         return False
-    if response.status_code >= 400:
+    if response.status_code != 200:
         logger.warning('MCP revocation poll rejected: %s', response.status_code)
         _mark_revocation_untrusted()
         return False

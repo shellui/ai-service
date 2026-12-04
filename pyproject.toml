@@ -23,7 +23,7 @@ dependencies = [
     "redis==8.2.0",
     "sqlparse==0.6.1",
     "djangorestframework-simplejwt==5.5.1",
-    "shellui-django[mcp,otel]==0.10.2",
+    "shellui-django[mcp,otel] @ git+https://github.com/shellui/django-commons.git@86b7ef0bfb6713386e8cc158fed499388447b633",
 ]
 
 [dependency-groups]

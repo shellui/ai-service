@@ -15,11 +15,12 @@ ENTRYPOINT = BASE_DIR / 'tools' / 'docker-entrypoint.sh'
 DOCKERFILE = BASE_DIR / 'Dockerfile'
 
 
-def _run(mode: list[str]) -> tuple[int, str]:
+def _run(mode: list[str], *, uid: str = '0', appuser: str = 'missing') -> tuple[int, str, str, str, str]:
     with tempfile.TemporaryDirectory() as tmp:
         bindir = Path(tmp) / 'bin'
         bindir.mkdir()
         log = Path(tmp) / 'setpriv.log'
+        chown_log = Path(tmp) / 'chown.log'
         stub = bindir / 'setpriv'
         stub.write_text(
             '#!/bin/sh\n'
@@ -36,11 +37,38 @@ def _run(mode: list[str]) -> tuple[int, str]:
             encoding='utf-8',
         )
         stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+        id_stub = bindir / 'id'
+        id_stub.write_text(
+            '#!/bin/sh\n'
+            'if [ "${1:-}" = "-u" ] && [ -n "${2:-}" ]; then\n'
+            '  if [ "$FAKE_APPUSER" = "present" ]; then\n'
+            '    echo 1501\n'
+            '    exit 0\n'
+            '  fi\n'
+            '  echo "id: no such user" >&2\n'
+            '  exit 1\n'
+            'fi\n'
+            'echo "$FAKE_UID"\n'
+            'exit 0\n',
+            encoding='utf-8',
+        )
+        id_stub.chmod(id_stub.stat().st_mode | stat.S_IEXEC)
+        chown = bindir / 'chown'
+        chown.write_text(
+            '#!/bin/sh\n'
+            'echo "$*" >> "$CHOWN_LOG"\n'
+            'exit 1\n',
+            encoding='utf-8',
+        )
+        chown.chmod(chown.stat().st_mode | stat.S_IEXEC)
         env = os.environ.copy()
         env.update(
             {
                 'PATH': f'{bindir}:{env.get("PATH", "")}',
                 'SETPRIV_LOG': str(log),
+                'CHOWN_LOG': str(chown_log),
+                'FAKE_UID': uid,
+                'FAKE_APPUSER': appuser,
                 'DEBUG': 'true',
                 'APP_USER': 'appuser',
                 'SQLITE_PATH': str(Path(tmp) / 'data' / 'db.sqlite3'),
@@ -56,12 +84,13 @@ def _run(mode: list[str]) -> tuple[int, str]:
             check=False,
         )
         recorded = log.read_text(encoding='utf-8') if log.exists() else ''
-        return completed.returncode, recorded
+        chowned = chown_log.read_text(encoding='utf-8') if chown_log.exists() else ''
+        return completed.returncode, recorded, completed.stderr, completed.stdout, chowned
 
 
 class EntrypointUserTests(SimpleTestCase):
     def test_gunicorn_and_celery_run_as_appuser(self):
-        code, web = _run(['web'])
+        code, web, _err, _out, _chown = _run(['web'])
         self.assertEqual(code, 0, web)
         web_lines = [line for line in web.splitlines() if line.strip()]
         self.assertGreaterEqual(len(web_lines), 1)
@@ -69,13 +98,21 @@ class EntrypointUserTests(SimpleTestCase):
         self.assertIn('gunicorn', web_lines[-1])
         self.assertIn('USER=appuser', web_lines[-1])
 
-        code, worker = _run(['worker', 'celery', '-A', 'config', 'worker'])
+        code, worker, _err, _out, _chown = _run(['worker', 'celery', '-A', 'config', 'worker'])
         self.assertEqual(code, 0, worker)
         self.assertIn('appuser env HOME=/home/appuser USER=appuser celery -A config worker', worker)
 
-        missing, recorded = _run(['worker'])
+        missing, recorded, _err, _out, _chown = _run(['worker'])
         self.assertNotEqual(missing, 0)
         self.assertEqual(recorded, '')
+
+    def test_non_root_skips_setpriv_and_chown(self):
+        code, recorded, err, out, chowned = _run(['echo', 'ran'], uid='1500', appuser='present')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(recorded, '')
+        self.assertEqual(chowned, '')
+        self.assertIn('Started as uid 1500, not root. Skipping chown and setpriv.', err)
+        self.assertEqual(out.strip(), 'ran')
 
     def test_image_has_no_user_instruction(self):
         text = DOCKERFILE.read_text(encoding='utf-8')

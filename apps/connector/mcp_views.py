@@ -12,6 +12,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse, StreamingHttpRe
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.generators import SchemaGenerator
 from rest_framework.request import Request
+from shellui_django.mcp import post_downstream
 from shellui_django.mcp.gateway import (
     AggregatingMcpServer,
     McpGatewayConfig,
@@ -569,15 +570,11 @@ class PrefixingMcpServer(AggregatingMcpServer):
             self._cache().delete(cache_key)
         payload = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
         try:
-            response = requests.post(
+            response = post_downstream(
                 mcp_url,
-                json=payload,
-                headers={
-                    'Authorization': f'Bearer {bearer_token}',
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                },
-                timeout=self._gateway.downstream_timeout_seconds,
+                payload,
+                bearer_token,
+                self._gateway.downstream_timeout_seconds,
             )
         except (requests.RequestException, OSError) as exc:
             logger.warning('MCP gateway tools/list transport error url=%s err=%s', mcp_url, type(exc).__name__)
@@ -997,16 +994,12 @@ class PrefixingMcpServer(AggregatingMcpServer):
             'params': downstream_params,
         }
         try:
-            response = requests.post(
+            response = post_downstream(
                 mcp_url,
-                json=rpc,
-                headers={
-                    'Authorization': f'Bearer {token}',
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    **extra_headers,
-                },
-                timeout=self._gateway.downstream_timeout_seconds,
+                rpc,
+                token,
+                self._gateway.downstream_timeout_seconds,
+                headers=extra_headers,
             )
         except requests.Timeout:
             logger.warning(
