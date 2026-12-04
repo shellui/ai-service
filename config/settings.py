@@ -11,6 +11,7 @@ import re
 import tomllib
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
 from dotenv import load_dotenv
@@ -156,8 +157,9 @@ CSRF_TRUSTED_ORIGINS = _env_csv(
     ),
 )
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-# Empty: rate limits use REMOTE_ADDR and ignore X-Forwarded-For.
-# When set, only a peer in this list may supply the client hop (the rightmost untrusted address).
+# Empty: rate limits use REMOTE_ADDR and ignore X-Forwarded-For. Startup logs a warning.
+# Entries are addresses or CIDR ranges. IPv6 spellings match. Only a trusted peer may
+# supply the client hop (the rightmost untrusted address).
 RATE_LIMIT_TRUSTED_PROXIES = _env_csv('RATE_LIMIT_TRUSTED_PROXIES', ())
 
 
@@ -533,10 +535,29 @@ GLOBAL_OIDC_CLIENT_SECRET = os.getenv('GLOBAL_OIDC_CLIENT_SECRET', '').strip()
 GLOBAL_OIDC_REDIRECT_URI = os.getenv('GLOBAL_OIDC_REDIRECT_URI', '').strip()
 SAAS_SERVICE_INTERNAL_URL = os.getenv('SAAS_SERVICE_INTERNAL_URL', '').strip().rstrip('/')
 SAAS_API_AUDIENCE = os.getenv('SAAS_API_AUDIENCE', '').strip().rstrip('/')
+def normalize_origin(value: str) -> str:
+    """Lowercase the host, drop a trailing dot, and drop default :443 or :80."""
+    raw = (value or '').strip().rstrip('/')
+    parts = urlsplit(raw)
+    host = (parts.hostname or '').rstrip('.').lower()
+    scheme = (parts.scheme or '').lower()
+    if not host or scheme not in {'http', 'https'}:
+        return raw
+    port = parts.port
+    if port is None or (scheme == 'https' and port == 443) or (scheme == 'http' and port == 80):
+        netloc = host
+    elif ':' in host:
+        netloc = f'[{host}]:{port}'
+    else:
+        netloc = f'{host}:{port}'
+    return f'{scheme}://{netloc}'
+
+
 # Server-side calls to a region, public origin to internal origin. Example:
 # https://id.eu.shellui.com=http://identity-eu:8000,https://ai.eu.shellui.com=http://ai-eu:8000
+# Public origins are matched after normalize_origin.
 GLOBAL_REGION_INTERNAL_URLS = {
-    public.strip().rstrip('/'): internal.strip().rstrip('/')
+    normalize_origin(public): internal.strip().rstrip('/')
     for public, _sep, internal in (
         item.partition('=') for item in os.getenv('GLOBAL_REGION_INTERNAL_URLS', '').split(',') if '=' in item
     )

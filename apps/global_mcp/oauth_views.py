@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import logging
 import secrets
 import uuid
 from datetime import timedelta
@@ -39,6 +41,49 @@ _SESSION_USER = 'global_mcp_user'
 _SESSION_REQUEST = 'global_mcp_request'
 _SESSION_DEVICE = 'global_mcp_device'
 SIGNIN_SESSION_MISMATCH = 'signin_session_mismatch'
+
+logger = logging.getLogger(__name__)
+
+_empty_proxy_warning_sent = False
+
+
+def _trusted_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    networks = []
+    for item in getattr(settings, 'RATE_LIMIT_TRUSTED_PROXIES', ()) or ():
+        raw = str(item).strip()
+        if not raw:
+            continue
+        try:
+            if '/' in raw:
+                networks.append(ipaddress.ip_network(raw, strict=False))
+            else:
+                address = ipaddress.ip_address(raw)
+                networks.append(ipaddress.ip_network(f'{address}/{address.max_prefixlen}'))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _address_trusted(value: str, networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]) -> bool:
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return False
+    return any(address in network for network in networks)
+
+
+def warn_empty_rate_limit_proxies() -> None:
+    """Log once at startup when no proxy is trusted.
+
+    Requests that carry X-Forwarded-For still use REMOTE_ADDR for the rate limit.
+    """
+    global _empty_proxy_warning_sent
+    if _empty_proxy_warning_sent or _trusted_networks():
+        return
+    _empty_proxy_warning_sent = True
+    logger.warning(
+        'RATE_LIMIT_TRUSTED_PROXIES is empty. Rate limits use REMOTE_ADDR and ignore X-Forwarded-For.'
+    )
 
 
 def _oauth_ready() -> bool:
@@ -84,20 +129,17 @@ def _client_ip(request: HttpRequest) -> str:
     """Peer address for rate limits.
 
     Ignore a client-supplied ``X-Forwarded-For`` value. Use ``REMOTE_ADDR``.
-    When that peer is listed in ``RATE_LIMIT_TRUSTED_PROXIES``, use the hop
-    that proxy added (the rightmost address that is not itself trusted).
+    When that peer is inside ``RATE_LIMIT_TRUSTED_PROXIES`` (an address or a
+    CIDR range; every spelling of an IPv6 address matches), use the hop that
+    proxy added (the rightmost address that is not itself trusted).
     """
     remote = (request.META.get('REMOTE_ADDR') or '').strip()
-    trusted = {
-        str(item).strip()
-        for item in (getattr(settings, 'RATE_LIMIT_TRUSTED_PROXIES', ()) or ())
-        if str(item).strip()
-    }
-    if not remote or remote not in trusted:
+    networks = _trusted_networks()
+    if not remote or not _address_trusted(remote, networks):
         return remote or 'unknown'
     hops = [part.strip() for part in (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',') if part.strip()]
     for hop in reversed(hops):
-        if hop not in trusted:
+        if not _address_trusted(hop, networks):
             return hop
     return remote
 

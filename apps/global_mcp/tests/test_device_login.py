@@ -85,6 +85,27 @@ class LoopbackRegistrationTests(TestCase):
         self.assertEqual(_client_ip(request), '10.0.0.8')
         with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['10.0.0.8']):
             self.assertEqual(_client_ip(request), '203.0.113.4')
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['10.0.0.0/8']):
+            self.assertEqual(_client_ip(request), '203.0.113.4')
+        request.META['REMOTE_ADDR'] = '2001:db8::1'
+        request.META['HTTP_X_FORWARDED_FOR'] = '198.51.100.9, 2001:0db8:0000:0000:0000:0000:0000:0001'
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['2001:0db8:0000:0000:0000:0000:0000:0001']):
+            self.assertEqual(_client_ip(request), '198.51.100.9')
+
+    def test_empty_trusted_proxies_logs_a_startup_warning(self):
+        from apps.global_mcp import oauth_views
+
+        oauth_views._empty_proxy_warning_sent = False
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=['127.0.0.1']):
+            with self.assertNoLogs('apps.global_mcp.oauth_views', level='WARNING'):
+                oauth_views.warn_empty_rate_limit_proxies()
+        oauth_views._empty_proxy_warning_sent = False
+        with override_settings(RATE_LIMIT_TRUSTED_PROXIES=()):
+            with self.assertLogs('apps.global_mcp.oauth_views', level='WARNING') as logs:
+                oauth_views.warn_empty_rate_limit_proxies()
+        self.assertIn('X-Forwarded-For', logs.output[0])
+        with self.assertNoLogs('apps.global_mcp.oauth_views', level='WARNING'):
+            oauth_views.warn_empty_rate_limit_proxies()
 
         body = json.dumps({'client_name': 'Probe', 'redirect_uris': ['https://app.example.com/cb']})
         for index in range(30):
@@ -155,6 +176,17 @@ class DeviceLoginTests(TestCase):
             '/oauth/mcp/token',
             {'grant_type': DEVICE_GRANT, 'device_code': device_code, 'client_id': self.client_id},
         )
+
+    def test_device_pages_refuse_framing(self):
+        start = self._start()
+        code_page = self.client.get('/oauth/mcp/device')
+        self.assertEqual(code_page.status_code, 200)
+        self.assertEqual(code_page['X-Frame-Options'], 'DENY')
+        self.assertEqual(code_page['Content-Security-Policy'], "frame-ancestors 'none'")
+        confirm = self.client.get(start['verification_uri_complete'].replace('http://ai.test', ''))
+        self.assertEqual(confirm.status_code, 200)
+        self.assertEqual(confirm['X-Frame-Options'], 'DENY')
+        self.assertEqual(confirm['Content-Security-Policy'], "frame-ancestors 'none'")
 
     def _confirm_user_code(self, start):
         entered = self.client.get(start['verification_uri_complete'].replace('http://ai.test', ''))
@@ -403,6 +435,7 @@ class RealIdentityOidcSigninTests(TestCase):
         self.assertEqual(done.status_code, 302, done.content)
         self.assertEqual(done['Location'], '/oauth/mcp/device')
         self.assertIn('/oauth/token', token_post.call_args.args[0])
+        self.assertIs(token_post.call_args.kwargs.get('allow_redirects'), False)
         self.assertIn('/oauth/userinfo', userinfo_get.call_args.args[0])
         consent = self.client.get('/oauth/mcp/device')
         self.assertContains(consent, 'Connect Hermes')

@@ -38,10 +38,22 @@ def saas_audience() -> str:
 
 
 def region_internal(url: str) -> str:
-    """Same URL on the internal origin when GLOBAL_REGION_INTERNAL_URLS maps its public origin."""
+    """Same URL on the internal origin when GLOBAL_REGION_INTERNAL_URLS maps its public origin.
+
+    The public origin matches after the host is lowercased, a trailing dot is
+    removed, and a default port (:443 or :80) is dropped.
+    """
     from urllib.parse import urlsplit
+
+    from config.settings import normalize_origin
 
     parts = urlsplit(url)
     origin = f'{parts.scheme}://{parts.netloc}'
-    internal = (getattr(settings, 'GLOBAL_REGION_INTERNAL_URLS', None) or {}).get(origin)
+    wanted = normalize_origin(origin)
+    mapping = getattr(settings, 'GLOBAL_REGION_INTERNAL_URLS', None) or {}
+    internal = None
+    for public, target in mapping.items():
+        if normalize_origin(str(public)) == wanted and str(target).strip():
+            internal = str(target).strip().rstrip('/')
+            break
     return internal + url[len(origin):] if internal else url

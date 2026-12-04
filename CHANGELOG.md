@@ -23,6 +23,14 @@ See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog
 
 ### 🔒 Security
 
+- Downstream MCP calls use `post_downstream` from shellui-django. That helper drops `Cookie` and does not follow redirects. The dependency is shellui-django commit `86b7ef0` (package version 0.10.2).
+- Connect with Shellui stores each admin session (`shellui_admin_sso_adminssosession`, additive migration) so a revoked staff sign-in can end that Django session. Run migrate.
+- Identity calls, including the OIDC code exchange that sends the client secret, do not follow redirects.
+- `RATE_LIMIT_TRUSTED_PROXIES` accepts CIDR ranges and every spelling of an IPv6 address. An empty list logs a startup warning, and rate limits ignore `X-Forwarded-For`.
+- `GLOBAL_REGION_INTERNAL_URLS` matches a public origin after the host is lowercased, a trailing dot is removed, and the default port (`:443` or `:80`) is dropped.
+- Device login pages send `Content-Security-Policy: frame-ancestors 'none'` along with `X-Frame-Options: DENY`.
+- Company MCP policy keeps an enabled or disabled result for 5 seconds. An unavailable result stays cached for 3 seconds.
+- The container entrypoint skips `chown` and `setpriv` when it is not root, and logs the current uid.
 - Device login shows the user code and the client name, and asks you to confirm that code before Allow.
 - Company MCP stays off unless identity returns HTTP 200 with `mcp_enabled: true`. Any other status, including 404, returns `identity_unavailable`. Identity 0.16.3 or newer is required.
 - OAuth registration and device-code rate limits use the peer address, or the hop added by `RATE_LIMIT_TRUSTED_PROXIES`. A client-supplied `X-Forwarded-For` value is not the key.

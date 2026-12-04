@@ -15,6 +15,13 @@ from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
+
+
+def _deny_framing(response: HttpResponse) -> HttpResponse:
+    """Device login pages refuse to be framed."""
+    response['X-Frame-Options'] = 'DENY'
+    response['Content-Security-Policy'] = "frame-ancestors 'none'"
+    return response
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -148,12 +155,12 @@ def _pending_for_session(request: HttpRequest) -> McpDeviceAuthorization | None:
 
 
 def _code_page(request: HttpRequest, *, error: str = '', status: int = 200, user_code: str = '') -> HttpResponse:
-    return render(
+    return _deny_framing(render(
         request,
         'global_mcp/device_code.html',
         {'error': error, 'docs_url': DOCS_URL, 'user_code': user_code},
         status=status,
-    )
+    ))
 
 
 def _display_code(raw: str) -> str:
@@ -176,7 +183,7 @@ def _code_confirmed(request: HttpRequest, row: McpDeviceAuthorization) -> bool:
 
 
 def _confirm_page(request: HttpRequest, row: McpDeviceAuthorization, *, status: int = 200) -> HttpResponse:
-    return render(
+    return _deny_framing(render(
         request,
         'global_mcp/device_confirm.html',
         {
@@ -185,7 +192,7 @@ def _confirm_page(request: HttpRequest, row: McpDeviceAuthorization, *, status: 
             'docs_url': DOCS_URL,
         },
         status=status,
-    )
+    ))
 
 
 def _lookup_code(request: HttpRequest, raw: str) -> HttpResponse | None:
@@ -214,7 +221,7 @@ def _lookup_code(request: HttpRequest, raw: str) -> HttpResponse | None:
 def _consent_page(request: HttpRequest, row: McpDeviceAuthorization, user: dict) -> HttpResponse:
     from apps.global_mcp.oauth_views import consent_context
 
-    return render(
+    return _deny_framing(render(
         request,
         'global_mcp/consent.html',
         consent_context(
@@ -224,11 +231,11 @@ def _consent_page(request: HttpRequest, row: McpDeviceAuthorization, user: dict)
             hidden_value=row.id,
             user_code=str(request.session.get(_SESSION_DEVICE_CODE) or ''),
         ),
-    )
+    ))
 
 
 def _after_code_confirmed(request: HttpRequest, row: McpDeviceAuthorization) -> HttpResponse:
-    from apps.global_mcp.oauth_views import _SESSION_USER, _message
+    from apps.global_mcp.oauth_views import _SESSION_USER, _message as _plain_message
 
     user = request.session.get(_SESSION_USER)
     if not isinstance(user, dict) or not user.get('sub'):
@@ -236,7 +243,7 @@ def _after_code_confirmed(request: HttpRequest, row: McpDeviceAuthorization) -> 
             # Session already holds this device id. signin_complete requires the same id.
             return HttpResponseRedirect(oidc.begin(device=row))
         except Exception:
-            return _message(request, 'Sign-in is not available right now. Try again later.', status=503, title='Sign-in unavailable')
+            return _deny_framing(_plain_message(request, 'Sign-in is not available right now. Try again later.', status=503, title='Sign-in unavailable'))
     return _consent_page(request, row, user)
 
 
@@ -264,7 +271,7 @@ def device_verify(request: HttpRequest):
         if request.POST.get('confirm_code'):
             row = _pending_for_session(request)
             if row is None:
-                return _message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired')
+                return _deny_framing(_message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired'))
             posted = normalize_user_code(request.POST.get('confirm_code') or '')
             expected = normalize_user_code(str(request.session.get(_SESSION_DEVICE_CODE) or ''))
             if not expected or posted != expected:
@@ -282,7 +289,7 @@ def device_verify(request: HttpRequest):
     row = _pending_for_session(request)
     if row is None:
         if request.method == 'POST':
-            return _message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired')
+            return _deny_framing(_message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired'))
         return _code_page(request)
     if not _code_confirmed(request, row):
         if request.method == 'POST':
@@ -291,29 +298,29 @@ def device_verify(request: HttpRequest):
     user = request.session.get(_SESSION_USER)
     if not isinstance(user, dict) or not user.get('sub'):
         if request.method == 'POST':
-            return _message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again')
+            return _deny_framing(_message(request, 'Sign in again to connect this agent.', status=400, title='Sign in again'))
         return _after_code_confirmed(request, row)
     if request.method == 'GET':
         return _consent_page(request, row, user)
     if str(request.POST.get('device') or '') != str(row.id):
-        return _message(request, 'This device login does not match your session. Start again from your agent.', status=400, title='Session mismatch')
+        return _deny_framing(_message(request, 'This device login does not match your session. Start again from your agent.', status=400, title='Session mismatch'))
     decision = request.POST.get('decision') or ''
     with transaction.atomic():
         locked = McpDeviceAuthorization.objects.select_for_update().select_related('client').get(pk=row.pk)
         if locked.status != McpDeviceAuthorization.STATUS_PENDING or _expire_if_due(locked):
-            return _message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired')
+            return _deny_framing(_message(request, 'This device login is no longer pending. Start again from your agent.', status=400, title='Device login expired'))
         locked.owner_sub = user['sub']
         locked.decided_at = timezone.now()
         if decision != 'allow':
             locked.status = McpDeviceAuthorization.STATUS_DENIED
             locked.save(update_fields=['status', 'owner_sub', 'decided_at'])
             _clear_device_login(request)
-            return _message(request, 'Access denied. Your agent will not connect.', status=200, title='Access denied')
+            return _deny_framing(_message(request, 'Access denied. Your agent will not connect.', status=200, title='Access denied'))
         locked.agent = create_agent_from_consent(request, locked.client, user)
         locked.status = McpDeviceAuthorization.STATUS_APPROVED
         locked.save(update_fields=['status', 'owner_sub', 'decided_at', 'agent'])
     _clear_device_login(request)
-    return _message(request, 'Approved. Return to your agent. It connects on its next check.', status=200, title='Agent approved')
+    return _deny_framing(_message(request, 'Approved. Return to your agent. It connects on its next check.', status=200, title='Agent approved'))
 
 
 def _error(code: str, status: int = 400, description: str = '') -> JsonResponse:

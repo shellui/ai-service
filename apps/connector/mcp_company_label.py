@@ -9,6 +9,7 @@ from typing import Any
 
 import requests
 from django.conf import settings
+from shellui_django.mcp import post_downstream
 from django.core.cache import cache
 
 from apps.connector.agent_record import AgentRecord
@@ -87,12 +88,7 @@ def fetch_company_name_from_identity(agent: AgentRecord, company_id: int) -> str
         },
     }
     try:
-        response = requests.post(
-            mcp_url,
-            json=body,
-            headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'},
-            timeout=timeout,
-        )
+        response = post_downstream(mcp_url, body, token, timeout)
         response.raise_for_status()
         payload = response.json()
     except (requests.RequestException, ValueError) as exc:

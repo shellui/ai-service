@@ -136,7 +136,10 @@ def _exchange(code: str, verifier: str) -> dict:
             'code_verifier': verifier,
         },
         timeout=10,
+        allow_redirects=False,
     )
+    if 300 <= response.status_code < 400:
+        raise OidcError('server_error', 'identity-global token endpoint redirected.')
     try:
         payload = response.json()
     except ValueError as exc:
@@ -153,8 +156,9 @@ def _jwks() -> dict:
     url = str(settings.GLOBAL_IDENTITY_JWKS_URL or '').strip()
     if not url:
         raise OidcError('server_error', 'identity-global JWKS is not configured.')
-    response = requests.get(url, timeout=10)
-    response.raise_for_status()
+    response = requests.get(url, timeout=10, allow_redirects=False)
+    if response.status_code != 200:
+        raise OidcError('server_error', 'identity-global JWKS could not be loaded.')
     body = response.json()
     if not isinstance(body, dict):
         raise OidcError('server_error', 'identity-global JWKS is not a document.')

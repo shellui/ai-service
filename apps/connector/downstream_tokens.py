@@ -90,10 +90,13 @@ def mint_downstream_access_token(
             url,
             headers={'Authorization': f'Bearer {assertion}', 'Content-Type': 'application/json'},
             timeout=timeout,
+            allow_redirects=False,
         )
     except requests.RequestException as exc:
         logger.warning('Downstream token mint transport error err=%s', type(exc).__name__)
         raise DownstreamTokenError('Identity unreachable.') from exc
+    if 300 <= response.status_code < 400:
+        raise DownstreamTokenError('Identity redirected the token request.')
     if response.status_code == 404:
         raise DownstreamTokenError(
             'Identity downstream token endpoint is not available yet (expected POST '

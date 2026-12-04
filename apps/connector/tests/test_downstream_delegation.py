@@ -10,7 +10,7 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from apps.authapi.ai_service_jwks import compute_rsa_kid, generate_rsa_key_pair, load_ai_service_signing_key
 from apps.connector.agent_record import AgentRecord
-from apps.connector.downstream_tokens import mint_downstream_access_token
+from apps.connector.downstream_tokens import DownstreamTokenError, mint_downstream_access_token
 # Avoid literal PEM banner substrings so repo hygiene secret scans stay quiet.
 _PEM_RSA_BANNER = 'BEGIN ' + 'RSA PRIVATE KEY'
 _PEM_PKCS8_BANNER = 'BEGIN ' + 'PRIVATE KEY'
@@ -66,6 +66,15 @@ class DownstreamDelegationSigningTests(SimpleTestCase):
         self.assertEqual(claims['resource'], 'https://storage.test/mcp')
         self.assertLessEqual(int(claims['exp']) - int(claims['iat']), DOWNSTREAM_TOKEN_REQUEST_MAX_LIFETIME_SECONDS)
         self.assertIsNone(post.call_args.kwargs.get('json'))
+        self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
+
+    def test_mint_redirect_is_rejected(self):
+        agent = AgentRecord(agent_id='agent-1', company_id=42, services_allowed=['ai', 'storage'])
+        with patch('apps.connector.downstream_tokens.requests.post') as post:
+            post.return_value.status_code = 302
+            with self.assertRaises(DownstreamTokenError):
+                mint_downstream_access_token(agent, resource='https://storage.test/mcp')
+        self.assertIs(post.call_args.kwargs.get('allow_redirects'), False)
 
     def test_approved_tool_mint_sends_object_grant_on_the_bearer_request(self):
         agent = AgentRecord(agent_id='agent-1', company_id=42, services_allowed=['ai', 'storage'])

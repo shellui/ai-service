@@ -40,6 +40,16 @@ from apps.connector.mcp_setup_context import (
 
 logger = logging.getLogger(__name__)
 
+
+def _identity_post(url: str, **kwargs):
+    """POST to identity and do not follow redirects."""
+    kwargs['allow_redirects'] = False
+    response = requests.post(url, **kwargs)
+    status = response.status_code
+    if isinstance(status, int) and 300 <= status < 400:
+        raise requests.RequestException(f'HTTP {status}')
+    return response
+
 APPROVAL_REQUESTS_PATH = '/api/v1/mcp/internal/mcp-approval-requests'
 APPROVAL_STATE_PATH = '/api/v1/mcp/internal/mcp-approval-state'
 APPROVAL_CONSUME_PATH = '/api/v1/mcp/internal/mcp-approval-consume'
@@ -436,7 +446,7 @@ def create_approval_request(payload: dict[str, Any], *, is_destructive: bool = F
         ctx.setup_flow,
     )
     try:
-        response = requests.post(url, json=body, headers=headers, timeout=5)
+        response = _identity_post(url, json=body, headers=headers, timeout=5)
     except requests.RequestException as exc:
         logger.warning('MCP approval create failed: %s', type(exc).__name__)
         _set_create_error(CREATE_ERROR_UNREACHABLE)
@@ -499,7 +509,7 @@ def fetch_approval_state(payload: dict[str, Any]) -> tuple[str | None, str | Non
     except InternalAssertionError:
         return None, None
     try:
-        response = requests.post(url, json={}, headers=headers, timeout=5)
+        response = _identity_post(url, json={}, headers=headers, timeout=5)
     except requests.RequestException:
         return None, None
     if response.status_code == 404:
@@ -560,7 +570,7 @@ def consume_approval_detail(approval_id: str, payload: dict[str, Any]) -> Consum
     except InternalAssertionError:
         return ConsumeResult(False)
     try:
-        response = requests.post(
+        response = _identity_post(
             url,
             json={'approval_id': approval_id},
             headers=headers,
@@ -648,11 +658,11 @@ def decide_approval(
     if identity_client:
         body['client_name'] = identity_client
     try:
-        response = requests.post(url, json=body, headers=headers, timeout=5)
+        response = _identity_post(url, json=body, headers=headers, timeout=5)
         if _consent_fields_rejected(response):
             # Identity without PR #150 does not know these fields. Retry the same decision.
             retry_body = {key: value for key, value in body.items() if key not in {'consent', 'client_name'}}
-            response = requests.post(url, json=retry_body, headers=headers, timeout=5)
+            response = _identity_post(url, json=retry_body, headers=headers, timeout=5)
     except requests.RequestException:
         return DecideResult(ok=False, status_code=503)
     audit_status = None
@@ -794,7 +804,7 @@ def check_session_grant(
     if expected_gcid is not None:
         body['global_company_id'] = str(expected_gcid)
     try:
-        response = requests.post(url, json=body, headers=headers, timeout=5)
+        response = _identity_post(url, json=body, headers=headers, timeout=5)
     except requests.RequestException:
         return False
     if response.status_code >= 400:
@@ -878,7 +888,7 @@ def revoke_session_grant(payload: dict[str, Any], *, connection_id: str) -> bool
         id_conn = identity_connection_id(connection_id)
         if not id_conn:
             return False
-        response = requests.post(
+        response = _identity_post(
             url,
             json={'connection_id': id_conn},
             headers=headers,

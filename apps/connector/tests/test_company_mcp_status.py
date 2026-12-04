@@ -12,7 +12,7 @@ import requests
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 
-from apps.connector.company_mcp_status import fetch_company_mcp_policy
+from apps.connector.company_mcp_status import CACHE_SECONDS, fetch_company_mcp_policy
 
 MCP_ACCEPT = 'application/json, text/event-stream'
 HS256_SECRET = 'test-hs256-secret-for-company-mcp-status-tests'
@@ -71,6 +71,8 @@ class CompanyMcpStatusFetchTests(TestCase):
             enabled.json.return_value = {'company_id': 10, 'mcp_enabled': True}
             get.return_value = enabled
             self.assertEqual(fetch_company_mcp_policy(10), 'enabled')
+            self.assertEqual(CACHE_SECONDS, 5)
+            self.assertEqual(cache.get('mcp:company_mcp_enabled:10'), 'enabled')
 
     def test_missing_company_is_unavailable(self):
         with (
