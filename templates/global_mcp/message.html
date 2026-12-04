@@ -1,6 +1,6 @@
 {% extends "global_mcp/_base.html" %}
 {% block title %}{{ title|default:"Shellui AI" }}{% endblock %}
-{% block card_attrs %}{% if status_code %}data-status="{{ status_code }}"{% endif %}{% endblock %}
+{% block card_attrs %}{% if status_code %}data-status="{{ status_code }}"{% endif %}{% if error_key %} data-error="{{ error_key }}"{% endif %}{% endblock %}
 {% block content %}
         <h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">{{ title|default:"Shellui AI" }}</h1>
         <p class="mt-3 text-sm leading-relaxed text-muted-foreground">{{ message }}</p>
