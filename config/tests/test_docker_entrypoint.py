@@ -12,6 +12,7 @@ from django.test import SimpleTestCase
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 ENTRYPOINT = BASE_DIR / 'tools' / 'docker-entrypoint.sh'
+HEALTHCHECK = BASE_DIR / 'tools' / 'docker-healthcheck.sh'
 DOCKERFILE = BASE_DIR / 'Dockerfile'
 
 
@@ -88,6 +89,59 @@ def _run(mode: list[str], *, uid: str = '0', appuser: str = 'missing') -> tuple[
         return completed.returncode, recorded, completed.stderr, completed.stdout, chowned
 
 
+def _run_healthcheck(*, uid: str) -> tuple[int, str, str, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        bindir = Path(tmp) / 'bin'
+        bindir.mkdir()
+        setpriv_log = Path(tmp) / 'setpriv.log'
+        python_log = Path(tmp) / 'python.log'
+        setpriv = bindir / 'setpriv'
+        setpriv.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$*" >> "$SETPRIV_LOG"\n'
+            'exit 0\n',
+            encoding='utf-8',
+        )
+        setpriv.chmod(setpriv.stat().st_mode | stat.S_IEXEC)
+        python = bindir / 'python'
+        python.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$*" >> "$PYTHON_LOG"\n'
+            'exit 0\n',
+            encoding='utf-8',
+        )
+        python.chmod(python.stat().st_mode | stat.S_IEXEC)
+        id_stub = bindir / 'id'
+        id_stub.write_text(
+            '#!/bin/sh\n'
+            'echo "$FAKE_UID"\n'
+            'exit 0\n',
+            encoding='utf-8',
+        )
+        id_stub.chmod(id_stub.stat().st_mode | stat.S_IEXEC)
+        env = os.environ.copy()
+        env.update(
+            {
+                'PATH': f'{bindir}:{env.get("PATH", "")}',
+                'SETPRIV_LOG': str(setpriv_log),
+                'PYTHON_LOG': str(python_log),
+                'FAKE_UID': uid,
+                'APP_USER': 'appuser',
+            }
+        )
+        completed = subprocess.run(
+            ['sh', str(HEALTHCHECK)],
+            cwd=tmp,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        recorded = setpriv_log.read_text(encoding='utf-8') if setpriv_log.exists() else ''
+        py = python_log.read_text(encoding='utf-8') if python_log.exists() else ''
+        return completed.returncode, recorded, py, completed.stderr
+
+
 class EntrypointUserTests(SimpleTestCase):
     def test_gunicorn_and_celery_run_as_appuser(self):
         code, web, _err, _out, _chown = _run(['web'])
@@ -119,4 +173,19 @@ class EntrypointUserTests(SimpleTestCase):
         self.assertNotRegex(text, r'(?m)^USER\s')
         self.assertIn('DS-0002', text)
         self.assertIn('setpriv', text)
-        self.assertIn('--reuid=appuser', text)
+        self.assertIn('CMD ["/app/tools/docker-healthcheck.sh"]', text)
+        script = HEALTHCHECK.read_text(encoding='utf-8')
+        self.assertIn('--reuid="${APP_USER:-appuser}"', script)
+        self.assertIn('id -u', script)
+
+    def test_healthcheck_setpriv_only_when_root(self):
+        code, recorded, py, err = _run_healthcheck(uid='0')
+        self.assertEqual(code, 0, err)
+        self.assertIn('--reuid=appuser', recorded)
+        self.assertIn('/app/tools/healthcheck.py', recorded)
+        self.assertEqual(py, '')
+
+        code, recorded, py, err = _run_healthcheck(uid='1500')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(recorded, '')
+        self.assertIn('/app/tools/healthcheck.py', py)

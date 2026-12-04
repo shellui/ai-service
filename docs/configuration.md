@@ -37,7 +37,7 @@ Identity verifies delegation requests with `AI_SERVICE_JWKS` / `AI_SERVICE_JWKS_
 | `MCP_TOOLS_LIST_MODE` | `discovery`. `discovery` returns the short search catalog. `all` returns every operational tool. |
 | `MCP_GATEWAY_DOWNSTREAM_TIMEOUT_SECONDS` | `5` |
 | `MCP_RATE_LIMIT_AGENT` | `120` |
-| `RATE_LIMIT_TRUSTED_PROXIES` | empty. OAuth registration and device-code limits use `REMOTE_ADDR`. An entry is an IP address or a CIDR range, and every spelling of an IPv6 address matches. When this list names the proxy that connects to the process, the limit uses the hop that proxy added and ignores earlier `X-Forwarded-For` values. An empty list logs a startup warning: `X-Forwarded-For` is ignored. |
+| `RATE_LIMIT_TRUSTED_PROXIES` | empty. OAuth registration and device-code limits use `REMOTE_ADDR`. An entry is an IP address or a CIDR range, and every spelling of an IPv6 address matches. An IPv4-mapped address (`::ffff:10.0.0.8`) matches the same IPv4 address or CIDR. When this list names the proxy that connects to the process, the limit uses the hop that proxy added and ignores earlier `X-Forwarded-For` values. A hop that is not an IP is rejected, and the limit uses the peer address. An empty list logs a startup warning: `X-Forwarded-For` is ignored. |
 | `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS` | `900` | Maximum `exp - iat` for RS256 approval assertions to identity (setup flows need 600–900s; align with identity `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS`). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MIN_SECONDS` | `600` | Lower bound for signed `mcp_session_ttl_seconds` during setup (must match identity). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MAX_SECONDS` | `900` | Upper bound for the same. |

@@ -64,12 +64,37 @@ def _trusted_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, 
     return tuple(networks)
 
 
+def _ip_forms(address: ipaddress.IPv4Address | ipaddress.IPv6Address):
+    """IPv4 and ``::ffff:a.b.c.d`` are the same address for proxy matching."""
+    forms: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [address]
+    mapped = getattr(address, 'ipv4_mapped', None)
+    if mapped is not None:
+        forms.append(mapped)
+    elif address.version == 4:
+        forms.append(ipaddress.IPv6Address(f'::ffff:{address}'))
+    return forms
+
+
 def _address_trusted(value: str, networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]) -> bool:
     try:
         address = ipaddress.ip_address(value.strip())
     except ValueError:
         return False
-    return any(address in network for network in networks)
+    for form in _ip_forms(address):
+        for network in networks:
+            if form.version == network.version and form in network:
+                return True
+    return False
+
+
+def _canonical_ip(value: str) -> str:
+    text = value.strip()
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    mapped = getattr(address, 'ipv4_mapped', None)
+    return str(mapped if mapped is not None else address)
 
 
 def warn_empty_rate_limit_proxies() -> None:
@@ -130,18 +155,23 @@ def _client_ip(request: HttpRequest) -> str:
 
     Ignore a client-supplied ``X-Forwarded-For`` value. Use ``REMOTE_ADDR``.
     When that peer is inside ``RATE_LIMIT_TRUSTED_PROXIES`` (an address or a
-    CIDR range; every spelling of an IPv6 address matches), use the hop that
+    CIDR range; IPv4-mapped IPv6 matches the IPv4 form), use the hop that
     proxy added (the rightmost address that is not itself trusted).
+    A hop that is not an IP is rejected: the peer address is the key.
     """
     remote = (request.META.get('REMOTE_ADDR') or '').strip()
     networks = _trusted_networks()
     if not remote or not _address_trusted(remote, networks):
-        return remote or 'unknown'
+        return _canonical_ip(remote) if remote else 'unknown'
     hops = [part.strip() for part in (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',') if part.strip()]
     for hop in reversed(hops):
+        try:
+            ipaddress.ip_address(hop)
+        except ValueError:
+            return _canonical_ip(remote)
         if not _address_trusted(hop, networks):
-            return hop
-    return remote
+            return _canonical_ip(hop)
+    return _canonical_ip(remote)
 
 
 @csrf_exempt

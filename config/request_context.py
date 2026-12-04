@@ -6,6 +6,8 @@ import logging
 import uuid
 from contextvars import ContextVar
 
+from django.http import HttpResponse
+
 request_id_var: ContextVar[str] = ContextVar('request_id', default='-')
 
 
@@ -31,3 +33,15 @@ class RequestIdMiddleware:
         response = self.get_response(request)
         response[self.header] = request_id
         return response
+
+
+class RejectTraceMiddleware:
+    """TRACE is 405. This runs inside the security middleware so that response keeps the usual headers."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method != 'TRACE':
+            return self.get_response(request)
+        return HttpResponse(status=405)

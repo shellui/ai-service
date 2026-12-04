@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from django.test import SimpleTestCase
+
+# Same rule as the supply-chain check in .github/workflows/ci.yml.
+_ACTIONS_WRITE = re.compile(r'(?m)^[ \t]*actions:[ \t]*write[ \t]*(#.*)?$')
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -83,3 +87,12 @@ class PublishedImageTests(SimpleTestCase):
         self.assertIn('target: dev', compose)
         self.assertIn('image: ai-service:local', compose)
         self.assertIn('image: ai-service:mcp-e2e', e2e)
+
+    def test_workflows_do_not_grant_actions_write(self):
+        ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.assertIn('actions:[ \\t]*write', ci)
+        self.assertIsNone(_ACTIONS_WRITE.search('permissions:\n  contents: read\n'))
+        self.assertIsNotNone(_ACTIONS_WRITE.search('permissions:\n  actions: write\n'))
+        self.assertIsNotNone(_ACTIONS_WRITE.search('  actions: write  # cache\n'))
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            self.assertIsNone(_ACTIONS_WRITE.search(path.read_text(encoding='utf-8')), path.name)
