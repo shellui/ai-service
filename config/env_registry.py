@@ -114,6 +114,11 @@ OPTIONAL = (
     ),
     Var('MCP_CALL_LOG_RETENTION_DAYS', '90', 'Days to keep gateway MCP tool-call logs'),
     Var('MCP_RATE_LIMIT_AGENT', '120'),
+    Var(
+        'RATE_LIMIT_TRUSTED_PROXIES',
+        '',
+        'Proxy addresses allowed to set the OAuth rate-limit hop. Empty uses REMOTE_ADDR.',
+    ),
     Var('CORS_ALLOW_ALL_ORIGINS', 'true', 'CORS and HTTPS'),
     Var('CORS_ALLOW_CREDENTIALS', 'false'),
     Var('CORS_ALLOWED_ORIGINS', ''),

@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [Unreleased]
+
+### 🔒 Security
+
+- Device login shows the user code and the client name, and asks you to confirm that code before Allow.
+- Company MCP stays off unless identity returns HTTP 200 with `mcp_enabled: true`. Any other status, including 404, returns `identity_unavailable`. Identity 0.16.3 or newer is required.
+- OAuth registration and device-code rate limits use the peer address, or the hop added by `RATE_LIMIT_TRUSTED_PROXIES`. A client-supplied `X-Forwarded-For` value is not the key.
+- Company MCP status, userinfo, and the SaaS schema fetch do not follow redirects.
+- Regional token exchange and the company MCP call use the allowlisted origin only (`/oauth/mcp/token` and `/c/<id>/mcp`).
+- The published image keeps a root entrypoint so it can chown an existing data volume, then runs gunicorn, Celery, and the health check as `appuser`. `USER` stays unset (Trivy DS-0002) so a root-owned volume can still be prepared.
+
 ## [0.7.1] - 2026-12-04
 
 ### 🔒 Security

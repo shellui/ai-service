@@ -17,7 +17,7 @@ Docker Hub publishes the Dockerfile `production` stage for `linux/amd64` and `li
 - **Server user**: `appuser`
 - **Data volume**: `/app/data`
 
-The entrypoint starts as root, prepares `/app/data`, then runs gunicorn as `appuser`. Leave `POSTGRES_DATABASE_URL` empty to store SQLite in that volume.
+The entrypoint starts as root only to create `/app/data` and chown it, then uses `setpriv` to run gunicorn and Celery as `appuser`. The image has no `USER` instruction, so an existing root-owned data volume can still be prepared. Trivy DS-0002 reports that missing `USER`. The health check runs as `appuser` through `setpriv`. Leave `POSTGRES_DATABASE_URL` empty to store SQLite in that volume.
 
 ## Run a container
 

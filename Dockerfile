@@ -94,7 +94,11 @@ VOLUME ["/app/data"]
 EXPOSE 8000
 
 # Liveness only (no DB or Redis). Passes in worker mode. See tools/healthcheck.py.
+# Runs as appuser. The image has no USER instruction (Trivy DS-0002): the entrypoint
+# must start as root to chown an existing data volume, then setpriv to appuser.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=5s --retries=3 \
-  CMD ["python", "/app/tools/healthcheck.py"]
+  CMD ["setpriv", "--reuid=appuser", "--regid=appuser", "--init-groups", "--", "python", "/app/tools/healthcheck.py"]
 
+# No USER. A blanket USER appuser skips chown and breaks root-owned Coolify volumes.
+# tools/docker-entrypoint.sh is root only for chown and setpriv. gunicorn and Celery run as appuser.
 ENTRYPOINT ["/app/tools/docker-entrypoint.sh"]

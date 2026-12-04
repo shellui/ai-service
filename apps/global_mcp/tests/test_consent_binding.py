@@ -317,8 +317,9 @@ class ConsentSessionBindingTests(TestCase):
         self.assertEqual(started.status_code, 200, started.content)
         body = started.json()
         entered = attacker.get(body['verification_uri_complete'].replace('http://ai.test', ''))
-        self.assertEqual(entered.status_code, 302)
-        to_identity = attacker.get('/oauth/mcp/device')
+        self.assertContains(entered, body['user_code'])
+        self.assertNotContains(entered, 'name="decision"')
+        to_identity = attacker.post('/oauth/mcp/device', {'confirm_code': body['user_code']})
         self.assertEqual(to_identity.status_code, 302)
         state = parse_qs(urlsplit(to_identity['Location']).query)['state'][0]
         row = McpDeviceAuthorization.objects.get()

@@ -11,7 +11,7 @@ import requests
 
 from apps.global_mcp.approvals import approval_url
 from apps.global_mcp.exchange import ExchangeError, regional_access_token
-from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, require_exchange_url
+from apps.global_mcp.exchange_allowlist import ExchangeHostRejected, exchange_origin, require_exchange_url
 from apps.global_mcp.grants import (
     active_grant,
     auto_grant,
@@ -258,8 +258,8 @@ def forward_company_tool(
     if missing is not None:
         return missing
     try:
-        ai_url = require_exchange_url(ai_url).rstrip('/')
-        identity_url = require_exchange_url(identity_url).rstrip('/')
+        ai_url = exchange_origin(ai_url)
+        identity_url = exchange_origin(identity_url)
     except ExchangeHostRejected:
         return {'error': 'Region URL is not an allowed exchange host.'}
     resource = f'{ai_url}/c/{int(regional_id)}/mcp'

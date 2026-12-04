@@ -1,0 +1,27 @@
+{% extends "global_mcp/_base.html" %}
+{% block title %}Confirm this code{% endblock %}
+{% block content %}
+        <h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">Confirm this code</h1>
+        <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Your agent showed this code. Continue only if it matches the code on that agent.
+        </p>
+        <p class="mt-4 text-lg font-medium tracking-wider text-foreground">{{ user_code }}</p>
+        <p class="mt-4 text-sm leading-relaxed text-foreground">
+          Client: <span class="font-medium">{{ client_name }}</span>
+        </p>
+        <div class="mt-5 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3.5 text-sm leading-relaxed text-foreground" role="alert">
+          <p>The client chose the name "{{ client_name }}" itself. Shellui does not verify it.</p>
+          <p class="mt-1 text-muted-foreground">If someone sent you this link, stop here.</p>
+        </div>
+        <form method="post" action="/oauth/mcp/device" class="mt-5">
+          {% csrf_token %}
+          <input type="hidden" name="confirm_code" value="{{ user_code }}" />
+          <button
+            class="min-h-11 w-full cursor-pointer rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            type="submit"
+          >Continue</button>
+        </form>
+        <p class="mt-5 text-xs text-muted-foreground">
+          <a class="underline text-foreground hover:text-primary-ink" href="{{ docs_url }}">Read the Shellui MCP docs</a>
+        </p>
+{% endblock %}

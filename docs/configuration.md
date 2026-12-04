@@ -37,6 +37,7 @@ Identity verifies delegation requests with `AI_SERVICE_JWKS` / `AI_SERVICE_JWKS_
 | `MCP_TOOLS_LIST_MODE` | `discovery`. `discovery` returns the short search catalog. `all` returns every operational tool. |
 | `MCP_GATEWAY_DOWNSTREAM_TIMEOUT_SECONDS` | `5` |
 | `MCP_RATE_LIMIT_AGENT` | `120` |
+| `RATE_LIMIT_TRUSTED_PROXIES` | empty. OAuth registration and device-code limits use `REMOTE_ADDR`. When this list names the proxy that connects to the process, the limit uses the hop that proxy added and ignores earlier `X-Forwarded-For` values. |
 | `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS` | `900` | Maximum `exp - iat` for RS256 approval assertions to identity (setup flows need 600–900s; align with identity `MCP_APPROVAL_ASSERTION_MAX_LIFETIME_SECONDS`). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MIN_SECONDS` | `600` | Lower bound for signed `mcp_session_ttl_seconds` during setup (must match identity). |
 | `MCP_APPROVAL_SETUP_SESSION_TTL_MAX_SECONDS` | `900` | Upper bound for the same. |
