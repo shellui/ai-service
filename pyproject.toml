@@ -11,8 +11,8 @@ dependencies = [
     "drf-spectacular-sidecar==2026.10.1",
     "django-cors-headers==4.9.0",
     "python-dotenv==1.2.4",
-    "dj-database-url==3.1.2",
-    "psycopg[binary]==3.3.9",
+    "dj-database-url==3.2.0",
+    "psycopg[binary]==3.3.10",
     "gunicorn==27.0.1",
     "whitenoise==6.12.0",
     "sentry-sdk==2.77.0",
@@ -20,10 +20,10 @@ dependencies = [
     "pyjwt==2.15.1",
     "requests==2.34.2",
     "markdown==3.11.4",
-    "redis==8.2.0",
+    "redis==8.2.1",
     "sqlparse==0.6.1",
     "djangorestframework-simplejwt==5.5.1",
-    "shellui-django[mcp,otel]==0.10.3",
+    "shellui-django[mcp,otel]==0.10.4",
 ]
 
 [dependency-groups]
