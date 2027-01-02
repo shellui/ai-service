@@ -30,6 +30,9 @@ class IsolatedMediaDiscoverRunner(DiscoverRunner):
         self._media_tmpdir = tempfile.TemporaryDirectory(prefix='shellui-storage-tests-')
         media_root = Path(self._media_tmpdir.name)
         self._media_override = override_settings(
+            # No identity server runs next to the suite, so do not wait between tries to reach it.
+            # Retry tests build their own JWKS client.
+            JWKS_RETRIES=0,
             STORAGE_BACKEND='filesystem',
             MEDIA_ROOT=str(media_root),
             AWS_STORAGE_BUCKET_NAME='',
@@ -61,6 +64,8 @@ class IsolatedMediaDiscoverRunner(DiscoverRunner):
             return_value=False,
         )
         self._mcp_policy_patch.start()
+        self._revocation_pause_patch = patch('apps.connector.mcp_identity._REVOCATION_RETRY_SECONDS', 0)
+        self._revocation_pause_patch.start()
         super().setup_test_environment(**kwargs)
 
     def run_checks(self, databases):
@@ -71,6 +76,9 @@ class IsolatedMediaDiscoverRunner(DiscoverRunner):
         try:
             super().teardown_test_environment(**kwargs)
         finally:
+            pause = getattr(self, '_revocation_pause_patch', None)
+            if pause is not None:
+                pause.stop()
             policy = getattr(self, '_mcp_policy_patch', None)
             if policy is not None:
                 policy.stop()

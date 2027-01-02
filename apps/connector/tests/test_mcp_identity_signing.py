@@ -57,6 +57,19 @@ class McpIdentitySigningTests(SimpleTestCase):
         self.assertEqual(get.call_count, 1)
         self.assertIs(get.call_args.kwargs.get('allow_redirects'), False)
 
+    def test_an_unreachable_identity_is_tried_twelve_times_with_a_pause(self):
+        # The test runner sets the pause to 0, so a value set here proves that the service waits.
+        self.assertEqual(mcp_identity._REVOCATION_RETRY_SECONDS, 0)
+        with (
+            patch('apps.connector.mcp_identity._REVOCATION_RETRY_SECONDS', 1.0),
+            patch('apps.connector.mcp_identity.requests.get') as get,
+            patch('apps.connector.mcp_identity.time.sleep') as sleep,
+        ):
+            get.return_value.status_code = 503
+            self.assertFalse(mcp_identity._refresh_revocations())
+        self.assertEqual(get.call_count, 12)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(1.0,)] * 11)
+
     def test_revocation_poll_is_signed_with_ai_service_key(self):
         with patch('apps.connector.mcp_identity.requests.get') as get:
             get.return_value.status_code = 503
