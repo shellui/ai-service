@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 See for sample https://raw.githubusercontent.com/favoloso/conventional-changelog-emoji/master/CHANGELOG.md
 -->
 
+## [Unreleased]
+
+### 🏗 Chore
+
+- The test suite no longer waits between tries to reach identity. The retries of a running service are unchanged.
+
 ## [0.7.4] - 2027-01-01
 
 ### 🔒 Security

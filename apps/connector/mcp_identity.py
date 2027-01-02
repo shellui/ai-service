@@ -481,6 +481,10 @@ def _agent_blocked_for_tenant(agent_id: str, *, company_id: int | None, payload:
     return False
 
 
+# The pause between tries. The test runner sets it to 0, since no identity server runs there.
+_REVOCATION_RETRY_SECONDS = 1.0
+
+
 def _refresh_revocations() -> bool:
     origin = _identity_origin()
     if not origin:
@@ -502,7 +506,7 @@ def _refresh_revocations() -> bool:
             response = None
         if response is None or int(response.status_code) >= 500:
             if attempt < 11:
-                time.sleep(1.0)
+                time.sleep(_REVOCATION_RETRY_SECONDS)
             continue
         break
     if response is None:
